@@ -58,6 +58,7 @@ import cz.kapyhub.traxvault.ui.components.TrackRowItem
 import cz.kapyhub.traxvault.ui.theme.EmeraldBright
 import cz.kapyhub.traxvault.ui.theme.EmeraldDark
 import cz.kapyhub.traxvault.ui.theme.EmeraldPrimary
+import cz.kapyhub.traxvault.ui.theme.EmeraldSurfaceTint
 import cz.kapyhub.traxvault.ui.theme.ObsidianBg
 import cz.kapyhub.traxvault.ui.theme.ObsidianSurface
 import cz.kapyhub.traxvault.ui.theme.RoseError
@@ -96,7 +97,7 @@ fun PlaylistDetailScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(EmeraldDark.copy(alpha = 0.45f), ObsidianBg)))
+                    .background(Brush.verticalGradient(listOf(EmeraldSurfaceTint, ObsidianBg)))
                     .padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {

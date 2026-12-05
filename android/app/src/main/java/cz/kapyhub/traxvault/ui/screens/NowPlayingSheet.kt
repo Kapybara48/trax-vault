@@ -1,11 +1,20 @@
 package cz.kapyhub.traxvault.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -53,6 +62,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +77,7 @@ import cz.kapyhub.traxvault.ui.components.formatDuration
 import cz.kapyhub.traxvault.ui.theme.EmeraldBright
 import cz.kapyhub.traxvault.ui.theme.EmeraldDark
 import cz.kapyhub.traxvault.ui.theme.EmeraldPrimary
+import cz.kapyhub.traxvault.ui.theme.EmeraldSurfaceTint
 import cz.kapyhub.traxvault.ui.theme.ObsidianBg
 import cz.kapyhub.traxvault.ui.theme.ObsidianBorder
 import cz.kapyhub.traxvault.ui.theme.ObsidianCard
@@ -91,11 +103,16 @@ fun NowPlayingSheet(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(ObsidianBg)
             .background(
                 Brush.verticalGradient(
-                    listOf(EmeraldDark.copy(alpha = 0.55f), ObsidianBg, ObsidianBg)
+                    listOf(EmeraldSurfaceTint, ObsidianBg, ObsidianBg)
                 )
             )
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() }
+            ) {}
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 8.dp)
@@ -210,8 +227,8 @@ fun NowPlayingSheet(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .background(EmeraldDark.copy(alpha = 0.7f))
-                        .border(1.dp, EmeraldPrimary.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                        .background(EmeraldDark)
+                        .border(1.dp, EmeraldPrimary, RoundedCornerShape(6.dp))
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 )
                 if (state.isPlayingOfflineFile) {
@@ -321,9 +338,27 @@ private fun LyricsPanel(
     val listState = rememberLazyListState()
 
     LaunchedEffect(state.activeLyricIndex) {
-        if (state.activeLyricIndex >= 0 && state.lyrics.isSynced) {
+        val targetIdx = state.activeLyricIndex
+        if (targetIdx >= 0 && state.lyrics.isSynced) {
             runCatching {
-                listState.animateScrollToItem((state.activeLyricIndex - 2).coerceAtLeast(0))
+                val layoutInfo = listState.layoutInfo
+                val viewportHeight = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).coerceAtLeast(1)
+                val targetCenterOffset = viewportHeight / 3
+                val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIdx }
+                if (visibleItem != null) {
+                    val delta = (visibleItem.offset - targetCenterOffset).toFloat()
+                    if (kotlin.math.abs(delta) > 6f) {
+                        listState.animateScrollBy(
+                            value = delta,
+                            animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing)
+                        )
+                    }
+                } else {
+                    listState.animateScrollToItem(
+                        index = targetIdx,
+                        scrollOffset = -targetCenterOffset
+                    )
+                }
             }
         }
     }
@@ -333,9 +368,9 @@ private fun LyricsPanel(
             .fillMaxSize()
             .padding(vertical = 8.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(ObsidianCard.copy(alpha = 0.7f))
+            .background(ObsidianCard)
             .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         when {
@@ -356,25 +391,68 @@ private fun LyricsPanel(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    contentPadding = PaddingValues(vertical = 72.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     itemsIndexed(state.lyrics.lines) { idx, line ->
                         val isActive = state.lyrics.isSynced && idx == state.activeLyricIndex
+                        val isPast = state.lyrics.isSynced && state.activeLyricIndex >= 0 && idx < state.activeLyricIndex
+
+                        val animatedColor by animateColorAsState(
+                            targetValue = when {
+                                isActive -> EmeraldBright
+                                !state.lyrics.isSynced -> TextPrimary
+                                isPast -> TextMuted
+                                else -> TextSecondary
+                            },
+                            animationSpec = tween(durationMillis = 320),
+                            label = "lyricColor"
+                        )
+                        val animatedBg by animateColorAsState(
+                            targetValue = if (isActive) EmeraldSurfaceTint else Color.Transparent,
+                            animationSpec = tween(durationMillis = 320),
+                            label = "lyricBg"
+                        )
+                        val animatedScale by animateFloatAsState(
+                            targetValue = if (isActive) 1.05f else 0.97f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            ),
+                            label = "lyricScale"
+                        )
+                        val animatedAlpha by animateFloatAsState(
+                            targetValue = when {
+                                isActive -> 1f
+                                !state.lyrics.isSynced -> 0.95f
+                                isPast -> 0.55f
+                                else -> 0.78f
+                            },
+                            animationSpec = tween(durationMillis = 320),
+                            label = "lyricAlpha"
+                        )
+
                         Text(
                             text = line.text,
-                            color = if (isActive) EmeraldBright else TextSecondary.copy(alpha = if (state.lyrics.isSynced) 0.7f else 0.95f),
-                            fontSize = if (isActive) 18.sp else 15.sp,
+                            color = animatedColor,
+                            fontSize = 16.sp,
                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                             lineHeight = 24.sp,
                             textAlign = TextAlign.Start,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isActive) EmeraldDark.copy(alpha = 0.45f) else Color.Transparent)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(animatedBg)
                                 .clickable(enabled = state.lyrics.isSynced && line.timeMs >= 0L) {
                                     onSeekTo(line.timeMs)
                                 }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .graphicsLayer {
+                                    scaleX = animatedScale
+                                    scaleY = animatedScale
+                                    alpha = animatedAlpha
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                }
                         )
                     }
                 }
@@ -394,7 +472,7 @@ private fun QueuePanel(
             .fillMaxSize()
             .padding(vertical = 8.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(ObsidianCard.copy(alpha = 0.7f))
+            .background(ObsidianCard)
             .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
             .padding(12.dp)
     ) {

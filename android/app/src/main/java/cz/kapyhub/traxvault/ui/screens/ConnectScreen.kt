@@ -66,6 +66,7 @@ import cz.kapyhub.traxvault.data.repository.TraxRepository
 import cz.kapyhub.traxvault.ui.theme.EmeraldBright
 import cz.kapyhub.traxvault.ui.theme.EmeraldDark
 import cz.kapyhub.traxvault.ui.theme.EmeraldPrimary
+import cz.kapyhub.traxvault.ui.theme.EmeraldSurfaceTint
 import cz.kapyhub.traxvault.ui.theme.ObsidianBg
 import cz.kapyhub.traxvault.ui.theme.ObsidianBorder
 import cz.kapyhub.traxvault.ui.theme.ObsidianCard
@@ -186,7 +187,7 @@ fun ConnectScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(EmeraldDark.copy(alpha = 0.35f), ObsidianBg, ObsidianBg)
+                    listOf(EmeraldSurfaceTint, ObsidianBg, ObsidianBg)
                 )
             )
             .padding(24.dp),

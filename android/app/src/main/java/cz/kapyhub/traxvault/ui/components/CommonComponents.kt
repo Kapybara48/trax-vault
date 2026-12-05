@@ -265,7 +265,7 @@ fun DownloadProgressPill(
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (state.isDownloading) EmeraldDark.copy(alpha = 0.9f) else Color(0xFF4C0519))
+            .background(if (state.isDownloading) EmeraldDark else Color(0xFF4C0519))
             .border(
                 1.dp,
                 if (state.isDownloading) EmeraldPrimary.copy(alpha = 0.5f) else RoseError.copy(alpha = 0.5f),

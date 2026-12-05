@@ -59,6 +59,7 @@ import cz.kapyhub.traxvault.ui.theme.AmberAccent
 import cz.kapyhub.traxvault.ui.theme.EmeraldBright
 import cz.kapyhub.traxvault.ui.theme.EmeraldDark
 import cz.kapyhub.traxvault.ui.theme.EmeraldPrimary
+import cz.kapyhub.traxvault.ui.theme.EmeraldSurfaceTint
 import cz.kapyhub.traxvault.ui.theme.ObsidianBg
 import cz.kapyhub.traxvault.ui.theme.ObsidianBorder
 import cz.kapyhub.traxvault.ui.theme.ObsidianCard
@@ -356,8 +357,8 @@ fun SyncScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(EmeraldDark.copy(alpha = 0.4f))
-                        .border(1.dp, EmeraldPrimary.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                        .background(EmeraldSurfaceTint)
+                        .border(1.dp, EmeraldPrimary, RoundedCornerShape(14.dp))
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {

@@ -51,8 +51,8 @@ import cz.kapyhub.traxvault.ui.components.ArtworkImage
 import cz.kapyhub.traxvault.ui.components.CreatePlaylistDialog
 import cz.kapyhub.traxvault.ui.components.TrackRowItem
 import cz.kapyhub.traxvault.ui.theme.EmeraldBright
-import cz.kapyhub.traxvault.ui.theme.EmeraldDark
 import cz.kapyhub.traxvault.ui.theme.EmeraldPrimary
+import cz.kapyhub.traxvault.ui.theme.EmeraldSurfaceTint
 import cz.kapyhub.traxvault.ui.theme.ObsidianBg
 import cz.kapyhub.traxvault.ui.theme.TextPrimary
 import cz.kapyhub.traxvault.ui.theme.TextSecondary
@@ -89,7 +89,7 @@ fun ArtistDetailScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(EmeraldDark.copy(alpha = 0.4f), ObsidianBg)))
+                    .background(Brush.verticalGradient(listOf(EmeraldSurfaceTint, ObsidianBg)))
                     .padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
