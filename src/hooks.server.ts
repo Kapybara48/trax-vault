@@ -98,8 +98,10 @@ export async function handle({
 		return resolve(event);
 	}
 
-	// Normal auth check with session cookie
-	const sessionId = event.cookies.get(SESSION_COOKIE_NAME);
+	// Normal auth check with session cookie OR Authorization: Bearer <sessionId>
+	const authHeader = event.request.headers.get('authorization');
+	const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+	const sessionId = event.cookies.get(SESSION_COOKIE_NAME) || bearerToken;
 	const user = sessionId ? validateSession(sessionId) : null;
 	event.locals.user = user;
 
@@ -121,7 +123,8 @@ export async function handle({
 		path === '/register' ||
 		path.startsWith('/api/auth/login') ||
 		path.startsWith('/api/auth/register') ||
-		path.startsWith('/api/auth/logout');
+		path.startsWith('/api/auth/logout') ||
+		path.startsWith('/api/auth/status');
 
 	if (!isAuthRoute) {
 		if (path.startsWith('/api/')) {

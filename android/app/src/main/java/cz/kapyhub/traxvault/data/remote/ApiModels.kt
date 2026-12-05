@@ -1,0 +1,143 @@
+package cz.kapyhub.traxvault.data.remote
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class AuthStatusResponse(
+    val authDisabled: Boolean = false,
+    val authenticated: Boolean = false,
+    val user: ApiUser? = null,
+    val serverVersion: String = ""
+)
+
+@Serializable
+data class ApiUser(
+    val id: Int = 1,
+    val username: String = "admin",
+    val role: String = "user"
+)
+
+@Serializable
+data class LoginResponse(
+    val success: Boolean = false,
+    val error: String? = null,
+    val token: String? = null,
+    val user: ApiUser? = null
+)
+
+@Serializable
+data class MobileCatalogResponse(
+    val serverVersion: String = "",
+    val syncedAt: Long = 0L,
+    val albums: List<ApiAlbum> = emptyList(),
+    val tracks: List<ApiTrack> = emptyList(),
+    val playlists: List<ApiPlaylist> = emptyList(),
+    val artists: List<ApiArtist> = emptyList()
+)
+
+@Serializable
+data class ApiAlbum(
+    val id: Int,
+    val title: String,
+    val artist: String = "Unknown Artist",
+    @SerialName("release_year") val releaseYear: Int? = null,
+    val genre: String? = null,
+    @SerialName("cover_url") val coverUrl: String? = null,
+    @SerialName("track_count") val trackCount: Int = 0
+)
+
+@Serializable
+data class ApiTrack(
+    val id: Int,
+    @SerialName("album_id") val albumId: Int,
+    @SerialName("disc_number") val discNumber: Int? = 1,
+    @SerialName("track_number") val trackNumber: Int? = 1,
+    val title: String,
+    val artist: String? = null,
+    @SerialName("duration_ms") val durationMs: Long? = 0L,
+    val format: String? = "FLAC",
+    @SerialName("bitrate_kbps") val bitrateKbps: Int? = null,
+    @SerialName("sample_rate") val sampleRate: Int? = null,
+    @SerialName("bits_per_sample") val bitsPerSample: Int? = null,
+    @SerialName("quality_rating") val qualityRating: String? = null,
+    val censorship: String? = null,
+    val lyrics: String? = null,
+    @SerialName("album_title") val albumTitle: String? = "",
+    @SerialName("album_artist") val albumArtist: String? = "",
+    @SerialName("album_cover_url") val albumCoverUrl: String? = null,
+    @SerialName("album_year") val albumYear: Int? = null
+)
+
+@Serializable
+data class ApiPlaylist(
+    val id: Int,
+    val name: String,
+    val comment: String? = null,
+    @SerialName("is_public") val isPublic: Boolean = false,
+    @SerialName("cover_url") val coverUrl: String? = null,
+    @SerialName("song_count") val songCount: Int = 0,
+    @SerialName("duration_ms") val durationMs: Long = 0L,
+    @SerialName("track_ids") val trackIds: List<Int> = emptyList()
+)
+
+@Serializable
+data class ApiArtist(
+    val name: String,
+    @SerialName("album_count") val albumCount: Int = 0,
+    @SerialName("song_count") val songCount: Int = 0,
+    @SerialName("cover_url") val coverUrl: String? = null,
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+    val biography: String? = null,
+    val disambiguation: String? = null
+)
+
+@Serializable
+data class LyricsResponse(
+    val success: Boolean = false,
+    @SerialName("lyrics_text") val lyricsText: String = "",
+    @SerialName("lyrics_status") val lyricsStatus: String? = null,
+    val status: String? = null
+)
+
+@Serializable
+data class SyncDevice(
+    val deviceId: String = "",
+    val deviceName: String = "",
+    val userId: Int = 0,
+    val username: String = "",
+    val isAudioOutput: Boolean = false,
+    val isStandalone: Boolean = false,
+    val isOnline: Boolean = true
+)
+
+@Serializable
+data class SyncPlaybackState(
+    val trackId: Int? = null,
+    val isPlaying: Boolean = false,
+    val positionSec: Double = 0.0,
+    val updatedAtMs: Long = 0L,
+    val queueTrackIds: List<Int> = emptyList(),
+    val queueIndex: Int = 0
+)
+
+@Serializable
+data class SyncRoomInfo(
+    val code: String = "",
+    val name: String = "",
+    val type: String = "personal",
+    val hostUserId: Int = 0,
+    val hostUsername: String = "",
+    val isPublic: Boolean = false,
+    val guestsCanControl: Boolean = false,
+    val devices: List<SyncDevice> = emptyList(),
+    val state: SyncPlaybackState? = null
+)
+
+@Serializable
+data class SyncSnapshot(
+    val serverNowMs: Long = 0L,
+    val activeRoom: SyncRoomInfo? = null,
+    val myDevices: List<SyncDevice> = emptyList(),
+    val publicRooms: List<SyncRoomInfo> = emptyList()
+)

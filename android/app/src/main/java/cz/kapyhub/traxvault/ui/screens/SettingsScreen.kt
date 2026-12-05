@@ -1,0 +1,242 @@
+package cz.kapyhub.traxvault.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import cz.kapyhub.traxvault.BuildConfig
+import cz.kapyhub.traxvault.data.repository.TraxRepository
+import cz.kapyhub.traxvault.download.OfflineDownloadManager
+import cz.kapyhub.traxvault.playback.PlayerController
+import cz.kapyhub.traxvault.ui.components.formatBytes
+import cz.kapyhub.traxvault.ui.theme.EmeraldBright
+import cz.kapyhub.traxvault.ui.theme.EmeraldDark
+import cz.kapyhub.traxvault.ui.theme.EmeraldPrimary
+import cz.kapyhub.traxvault.ui.theme.ObsidianBg
+import cz.kapyhub.traxvault.ui.theme.ObsidianBorder
+import cz.kapyhub.traxvault.ui.theme.ObsidianCard
+import cz.kapyhub.traxvault.ui.theme.RoseError
+import cz.kapyhub.traxvault.ui.theme.TextMuted
+import cz.kapyhub.traxvault.ui.theme.TextPrimary
+import cz.kapyhub.traxvault.ui.theme.TextSecondary
+import kotlinx.coroutines.launch
+
+@Composable
+fun SettingsScreen(
+    repository: TraxRepository,
+    downloadManager: OfflineDownloadManager,
+    playerController: PlayerController,
+    onOpenDownloadsManager: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val serverUrl by repository.prefs.serverUrl.collectAsState()
+    val username by repository.prefs.username.collectAsState()
+    val serverVersion by repository.prefs.serverVersion.collectAsState()
+    val streamingQuality by repository.prefs.streamingQuality.collectAsState()
+    val downloadQuality by repository.prefs.downloadQuality.collectAsState()
+    val isSyncing by repository.isSyncing.collectAsState()
+    val downloadedTracks by repository.observeDownloadedTracks().collectAsState(initial = emptyList())
+    val totalDownloadBytes by repository.observeTotalDownloadBytes().collectAsState(initial = 0L)
+
+    val qualityOptions = listOf(
+        "original" to "Original",
+        "320" to "320k",
+        "192" to "192k",
+        "128" to "128k"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBg)
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("Settings", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black)
+
+        // Connection & Versions Card
+        SettingsCard(title = "Server & App Info") {
+            InfoRow("Server URL", serverUrl.ifBlank { "Not configured" })
+            InfoRow("Account", username.ifBlank { "Guest / Auth Disabled" })
+            InfoRow("Native App Version", "v${BuildConfig.VERSION_NAME} (Native Compose + Media3)")
+            InfoRow("Server Version", if (serverVersion.isNotBlank()) "v$serverVersion" else "Unknown")
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { scope.launch { repository.syncCatalog() } },
+                    enabled = !isSyncing,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                ) {
+                    Icon(Icons.Rounded.Refresh, null, tint = ObsidianBg)
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (isSyncing) "Syncing..." else "Sync Library", color = ObsidianBg, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (serverUrl.isNotBlank()) {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(serverUrl)))
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.OpenInBrowser, null, tint = EmeraldBright)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Web Admin", color = TextPrimary, fontSize = 12.sp)
+                }
+            }
+        }
+
+        // Streaming Quality Card
+        SettingsCard(title = "Streaming Audio Quality") {
+            Text(
+                "Lower bitrates save mobile data and load faster on slow connections.",
+                color = TextSecondary,
+                fontSize = 11.sp
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                qualityOptions.forEach { (value, label) ->
+                    FilterChip(
+                        selected = streamingQuality == value,
+                        onClick = { repository.prefs.setStreamingQuality(value) },
+                        label = { Text(label, fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = EmeraldDark,
+                            selectedLabelColor = EmeraldBright,
+                            containerColor = ObsidianBg,
+                            labelColor = TextSecondary
+                        )
+                    )
+                }
+            }
+        }
+
+        // Download Quality Card
+        SettingsCard(title = "Offline Download Quality") {
+            Text(
+                "Format used when downloading albums or playlists to your phone.",
+                color = TextSecondary,
+                fontSize = 11.sp
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                qualityOptions.forEach { (value, label) ->
+                    FilterChip(
+                        selected = downloadQuality == value,
+                        onClick = { repository.prefs.setDownloadQuality(value) },
+                        label = { Text(label, fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = EmeraldDark,
+                            selectedLabelColor = EmeraldBright,
+                            containerColor = ObsidianBg,
+                            labelColor = TextSecondary
+                        )
+                    )
+                }
+            }
+        }
+
+        // Offline Storage Card
+        SettingsCard(title = "Offline Storage") {
+            InfoRow("Downloaded Tracks", "${downloadedTracks.size} tracks")
+            InfoRow("Storage Used", formatBytes(totalDownloadBytes))
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onOpenDownloadsManager,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Manage Queue", color = EmeraldBright, fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = { downloadManager.deleteAllDownloads() },
+                    enabled = downloadedTracks.isNotEmpty(),
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = RoseError)
+                ) {
+                    Text("Clear All", fontSize = 12.sp)
+                }
+            }
+        }
+
+        // Sign Out / Switch Server
+        OutlinedButton(
+            onClick = {
+                playerController.stopAndClear()
+                repository.prefs.clearAll()
+                onSignOut()
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = RoseError)
+        ) {
+            Text("Switch Server / Sign Out", fontWeight = FontWeight.Bold)
+        }
+
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun SettingsCard(title: String, content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(ObsidianCard)
+            .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(title, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        content()
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = TextMuted, fontSize = 12.sp)
+        Text(value, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    }
+}

@@ -1,0 +1,440 @@
+package cz.kapyhub.traxvault.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.Player
+import cz.kapyhub.traxvault.playback.PlayerController
+import cz.kapyhub.traxvault.playback.PlayerUiState
+import cz.kapyhub.traxvault.ui.components.ArtworkImage
+import cz.kapyhub.traxvault.ui.components.formatDuration
+import cz.kapyhub.traxvault.ui.theme.EmeraldBright
+import cz.kapyhub.traxvault.ui.theme.EmeraldDark
+import cz.kapyhub.traxvault.ui.theme.EmeraldPrimary
+import cz.kapyhub.traxvault.ui.theme.ObsidianBg
+import cz.kapyhub.traxvault.ui.theme.ObsidianBorder
+import cz.kapyhub.traxvault.ui.theme.ObsidianCard
+import cz.kapyhub.traxvault.ui.theme.TextMuted
+import cz.kapyhub.traxvault.ui.theme.TextPrimary
+import cz.kapyhub.traxvault.ui.theme.TextSecondary
+
+@Composable
+fun NowPlayingSheet(
+    state: PlayerUiState,
+    coverModel: Any?,
+    playerController: PlayerController,
+    onDismiss: () -> Unit
+) {
+    val track = state.currentTrack ?: return
+    var activeTab by remember { mutableIntStateOf(0) } // 0=Artwork, 1=Lyrics, 2=Queue
+    var isDraggingSlider by remember { mutableStateOf(false) }
+    var dragPositionMs by remember { mutableStateOf(0f) }
+
+    val duration = state.durationMs.coerceAtLeast(1L)
+    val sliderValue = if (isDraggingSlider) dragPositionMs else state.positionMs.toFloat().coerceIn(0f, duration.toFloat())
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(EmeraldDark.copy(alpha = 0.55f), ObsidianBg, ObsidianBg)
+                )
+            )
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+    ) {
+        // Top Header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Rounded.KeyboardArrowDown, "Collapse", tint = TextPrimary, modifier = Modifier.size(30.dp))
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (state.isPlayingOfflineFile) "PLAYING OFFLINE" else "NOW PLAYING",
+                    color = if (state.isPlayingOfflineFile) EmeraldBright else TextSecondary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                )
+                Text(
+                    text = track.albumTitle,
+                    color = TextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row {
+                IconButton(onClick = { activeTab = if (activeTab == 1) 0 else 1 }) {
+                    Icon(
+                        Icons.Rounded.Lyrics,
+                        "Lyrics",
+                        tint = if (activeTab == 1) EmeraldBright else TextSecondary
+                    )
+                }
+                IconButton(onClick = { activeTab = if (activeTab == 2) 0 else 2 }) {
+                    Icon(
+                        Icons.Rounded.QueueMusic,
+                        "Queue",
+                        tint = if (activeTab == 2) EmeraldBright else TextSecondary
+                    )
+                }
+            }
+        }
+
+        // Main Center Area: Artwork / Synced Lyrics / Queue
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentAlignment = Alignment.Center
+        ) {
+            when (activeTab) {
+                0 -> {
+                    ArtworkImage(
+                        model = coverModel,
+                        contentDescription = track.title,
+                        modifier = Modifier
+                            .fillMaxWidth(0.88f)
+                            .aspectRatio(1f),
+                        cornerRadius = 20.dp
+                    )
+                }
+
+                1 -> {
+                    LyricsPanel(
+                        state = state,
+                        onSeekTo = { playerController.seekTo(it) }
+                    )
+                }
+
+                2 -> {
+                    QueuePanel(
+                        state = state,
+                        onJump = { playerController.jumpToQueueIndex(it) },
+                        onRemove = { playerController.removeFromQueue(it) }
+                    )
+                }
+            }
+        }
+
+        // Track Title + Fidelity Badge
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = track.title,
+                color = TextPrimary,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Black,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = track.displayArtist,
+                color = TextSecondary,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = track.fidelityLabel,
+                    color = EmeraldBright,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(EmeraldDark.copy(alpha = 0.7f))
+                        .border(1.dp, EmeraldPrimary.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+                if (state.isPlayingOfflineFile) {
+                    Text(
+                        text = "LOCAL FILE",
+                        color = ObsidianBg,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(EmeraldPrimary)
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Scrubber
+        Slider(
+            value = sliderValue,
+            onValueChange = {
+                isDraggingSlider = true
+                dragPositionMs = it
+            },
+            onValueChangeFinished = {
+                playerController.seekTo(dragPositionMs.toLong())
+                isDraggingSlider = false
+            },
+            valueRange = 0f..duration.toFloat(),
+            colors = SliderDefaults.colors(
+                thumbColor = EmeraldBright,
+                activeTrackColor = EmeraldPrimary,
+                inactiveTrackColor = ObsidianBorder
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(formatDuration(sliderValue.toLong()), color = TextSecondary, fontSize = 11.sp)
+            Text(formatDuration(state.durationMs), color = TextSecondary, fontSize = 11.sp)
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // Transport Controls
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = { playerController.toggleShuffle() }) {
+                Icon(
+                    Icons.Rounded.Shuffle,
+                    "Shuffle",
+                    tint = if (state.shuffleEnabled) EmeraldBright else TextSecondary,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            IconButton(onClick = { playerController.skipPrevious() }) {
+                Icon(Icons.Rounded.SkipPrevious, "Previous", tint = TextPrimary, modifier = Modifier.size(36.dp))
+            }
+            Box(
+                modifier = Modifier
+                    .size(66.dp)
+                    .clip(CircleShape)
+                    .background(EmeraldPrimary)
+                    .clickable { playerController.togglePlayPause() },
+                contentAlignment = Alignment.Center
+            ) {
+                if (state.isBuffering) {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp), color = ObsidianBg, strokeWidth = 3.dp)
+                } else {
+                    Icon(
+                        if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        "Play/Pause",
+                        tint = ObsidianBg,
+                        modifier = Modifier.size(38.dp)
+                    )
+                }
+            }
+            IconButton(onClick = { playerController.skipNext() }) {
+                Icon(Icons.Rounded.SkipNext, "Next", tint = TextPrimary, modifier = Modifier.size(36.dp))
+            }
+            IconButton(onClick = { playerController.cycleRepeatMode() }) {
+                Icon(
+                    if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                    "Repeat",
+                    tint = if (state.repeatMode != Player.REPEAT_MODE_OFF) EmeraldBright else TextSecondary,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun LyricsPanel(
+    state: PlayerUiState,
+    onSeekTo: (Long) -> Unit
+) {
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(state.activeLyricIndex) {
+        if (state.activeLyricIndex >= 0 && state.lyrics.isSynced) {
+            runCatching {
+                listState.animateScrollToItem((state.activeLyricIndex - 2).coerceAtLeast(0))
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(vertical = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(ObsidianCard.copy(alpha = 0.7f))
+            .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
+            .padding(16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            state.isLoadingLyrics -> {
+                CircularProgressIndicator(color = EmeraldPrimary)
+            }
+            state.lyrics.isInstrumental -> {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Rounded.MusicNote, null, tint = EmeraldBright, modifier = Modifier.size(44.dp))
+                    Spacer(Modifier.height(8.dp))
+                    Text("Instrumental Track", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            state.lyrics.lines.isEmpty() -> {
+                Text("No lyrics available for this track.", color = TextMuted, fontSize = 14.sp)
+            }
+            else -> {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    itemsIndexed(state.lyrics.lines) { idx, line ->
+                        val isActive = state.lyrics.isSynced && idx == state.activeLyricIndex
+                        Text(
+                            text = line.text,
+                            color = if (isActive) EmeraldBright else TextSecondary.copy(alpha = if (state.lyrics.isSynced) 0.7f else 0.95f),
+                            fontSize = if (isActive) 18.sp else 15.sp,
+                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                            lineHeight = 24.sp,
+                            textAlign = TextAlign.Start,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isActive) EmeraldDark.copy(alpha = 0.45f) else Color.Transparent)
+                                .clickable(enabled = state.lyrics.isSynced && line.timeMs >= 0L) {
+                                    onSeekTo(line.timeMs)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QueuePanel(
+    state: PlayerUiState,
+    onJump: (Int) -> Unit,
+    onRemove: (Int) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(vertical = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(ObsidianCard.copy(alpha = 0.7f))
+            .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
+            .padding(12.dp)
+    ) {
+        Text(
+            "Up Next (${state.queue.size})",
+            color = EmeraldBright,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            itemsIndexed(state.queue, key = { idx, t -> "${t.id}_$idx" }) { idx, tr ->
+                val isCurrent = idx == state.currentIndex
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isCurrent) EmeraldDark.copy(alpha = 0.5f) else Color.Transparent)
+                        .clickable { onJump(idx) }
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            tr.title,
+                            color = if (isCurrent) EmeraldBright else TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(tr.displayArtist, color = TextSecondary, fontSize = 11.sp, maxLines = 1)
+                    }
+                    if (!isCurrent) {
+                        IconButton(onClick = { onRemove(idx) }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Rounded.Close, "Remove", tint = TextMuted, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

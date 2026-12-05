@@ -36,5 +36,14 @@ export const POST: RequestHandler = async ({ request, cookies, url }) => {
 	const sessionId = createSession(user.id);
 	cookies.set(SESSION_COOKIE_NAME, sessionId, getSessionCookieOptions(url));
 
-	return json({ success: true, redirect: redirectTo });
+	return json({
+		success: true,
+		redirect: redirectTo,
+		token: sessionId,
+		user: {
+			id: user.id,
+			username: user.username,
+			role: user.role
+		}
+	});
 };

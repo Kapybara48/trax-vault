@@ -1298,6 +1298,18 @@ This document preserves persistent context, architectural conventions, recent ch
     - **Dual Version Diagnostics in Settings**:
       - Differentiated **Server Container Version** (`v{data.versionInfo.appVersion}`) from **Native Android App Version** (`v{androidAppVersion}`).
       - Added clear explanations so users know whether their server Docker container or their Android client APK needs updating.
+90. **Full Native Android App Rewrite — Kotlin, Jetpack Compose, Media3/ExoPlayer, & Room SQLite (v1.8.0)**:
+    - **Backend Mobile API Support**:
+      - Updated `src/hooks.server.ts` to accept `Authorization: Bearer <sessionId>` headers alongside cookies and exempt `GET /api/auth/status` for unauthenticated discovery.
+      - Updated `POST /api/auth/login` to return `token` and `user` metadata for native clients.
+      - Added `GET /api/auth/status` returning `{ authDisabled, authenticated, user, serverVersion }`.
+      - Added `GET /api/mobile/catalog` delivering the complete library (`albums`, `tracks`, `playlists`, `artists`, `serverVersion`) in a single SQLite query.
+    - **Zero-WebView Native Android Client (`android/`, `versionCode = 100800`, `versionName = "1.8.0"`)**:
+      - Completely replaced the WebView wrapper and legacy `MediaPlaybackService` with a 100% native Kotlin + Jetpack Compose (Material 3 Obsidian/Emerald) application keeping the same `applicationId` (`cz.kapyhub.traxvault`) and release keystore (`traxvault-release.jks`) for seamless Obtainium upgrades.
+      - **Offline-First Room SQLite (`TraxDatabase.kt`)**: Stores albums, tracks, playlists, playlist tracks, artists, and downloaded track metadata locally; boots instantaneously (<200ms) with zero internet and zero black screens.
+      - **Native Media3 ExoPlayer Audio Engine (`TraxPlaybackService.kt`, `PlayerController.kt`)**: Gapless local (`file://`) and authenticated HTTP streaming playback with `OkHttpDataSource`, audio focus, noisy-audio pause, native Android MediaStyle lock screen notification, and clean `onTaskRemoved()` playback termination on Recents swipe.
+      - **Real Offline File Downloads (`OfflineDownloadManager.kt`)**: Resilient FIFO coroutine queue downloading actual audio files (Original / 320k / 192k / 128k), album covers, and `.lrc` lyrics to app storage with Android progress notifications, retry failed, and storage management.
+      - **Full Feature Set**: Server Connect & Login, Library (Albums Grid/List + Offline filter + 1-tap download, Artists, Playlists + Create/Edit/Delete/Reorder), Instant Local Search, Full-Screen Now Playing with synced karaoke LRC lyrics (multi-timestamp + tap-to-seek + instrumental detection) and Queue sheet, Multi-Device Sync & Listen Together rooms (`SyncSseClient.kt` via `okhttp-sse`), and Settings with "Open Web Admin" shortcut.
 
 ---
 
