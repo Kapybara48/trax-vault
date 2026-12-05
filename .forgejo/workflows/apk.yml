@@ -12,7 +12,7 @@ concurrency:
 
 env:
   REGISTRY: forgejo.kapyhub.cz
-  BUILDER_IMAGE: kapybara/trax-vault-android-builder
+  BUILDER_IMAGE: vibe-development/trax-vault-android-builder
 
 jobs:
   build-and-release-apk:
@@ -28,7 +28,36 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Detect Android Changes
+        id: changes
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "Manual workflow_dispatch triggered — forcing Android APK build."
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CURRENT_TAG="${{ github.ref_name }}"
+          PREV_TAG=$(git describe --tags --abbrev=0 "${CURRENT_TAG}^" 2>/dev/null || echo "")
+
+          if [ -z "${PREV_TAG}" ]; then
+            echo "No previous tag found — running initial Android APK build."
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED=$(git diff --name-only "${PREV_TAG}" "${CURRENT_TAG}" -- android/ .forgejo/workflows/apk.yml)
+          if [ -n "${CHANGED}" ]; then
+            echo "Android changes detected since ${PREV_TAG}:"
+            echo "${CHANGED}"
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No Android changes since ${PREV_TAG} — skipping APK build."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Ensure Docker CLI is available & Check Disk Space
+        if: steps.changes.outputs.should_build == 'true'
         run: |
           if ! command -v docker >/dev/null 2>&1; then
             echo "Installing Docker CLI..."
@@ -48,12 +77,14 @@ jobs:
           df -h
 
       - name: Log in to Forgejo Container Registry
+        if: steps.changes.outputs.should_build == 'true'
         run: |
           AUTH_TOKEN="${{ secrets.PACKAGE_TOKEN || secrets.REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}"
           AUTH_USER="${{ secrets.REGISTRY_USER || github.actor }}"
           echo "$AUTH_TOKEN" | docker login ${{ env.REGISTRY }} -u "$AUTH_USER" --password-stdin
 
       - name: Build Android APK with Local Registry Cache
+        if: steps.changes.outputs.should_build == 'true'
         run: |
           BUILDER_TAG="${{ env.REGISTRY }}/${{ env.BUILDER_IMAGE }}:latest"
           export DOCKER_BUILDKIT=1
@@ -80,10 +111,11 @@ jobs:
           ls -lh trax-vault.apk
 
       - name: Publish APK to Forgejo Release
+        if: steps.changes.outputs.should_build == 'true'
         run: |
           RAW_TAG="${{ github.ref_name }}"
           if [ "${{ github.ref_type }}" != "tag" ]; then
-            RAW_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v1.7.53")
+            RAW_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v1.8.0")
           fi
 
           echo "Publishing trax-vault.apk to Forgejo Release for tag: ${RAW_TAG}"

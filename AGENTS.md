@@ -1338,7 +1338,7 @@ docker logs trax-vault --tail 20
 ```
 
 ### Git Workflow & Commits
-- **Remote:** `origin` (`forgejo:kapybara/trax-vault.git`)
+- **Remote:** `origin` (`forgejo:vibe-development/trax-vault.git`)
 - **Default branch:** `main`
 - When instructed to commit and push:
   1. Check git status: `git status`
