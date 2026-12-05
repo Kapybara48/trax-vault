@@ -1,8 +1,12 @@
 package cz.kapyhub.traxvault.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,23 +17,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speaker
-import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,11 +48,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cz.kapyhub.traxvault.data.prefs.AppPreferences
 import cz.kapyhub.traxvault.data.remote.SyncSseClient
+import cz.kapyhub.traxvault.ui.theme.AmberAccent
 import cz.kapyhub.traxvault.ui.theme.EmeraldBright
 import cz.kapyhub.traxvault.ui.theme.EmeraldDark
 import cz.kapyhub.traxvault.ui.theme.EmeraldPrimary
@@ -59,15 +73,26 @@ fun SyncScreen(
     syncClient: SyncSseClient,
     prefs: AppPreferences
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by syncClient.state.collectAsState()
+
+    // Ensure Live Sync is connected automatically (matching Web behavior)
+    LaunchedEffect(Unit) {
+        syncClient.connect()
+        syncClient.refreshSnapshot()
+    }
+
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = My Devices, 1 = Listen Together
     var joinCode by remember { mutableStateOf("") }
     var newRoomName by remember { mutableStateOf("") }
     var isPublicRoom by remember { mutableStateOf(true) }
     var guestsCanControl by remember { mutableStateOf(true) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
 
-    val myDevice = state.activeRoom?.devices?.find { it.deviceId == prefs.deviceId }
+    val activeRoom = state.activeRoom
+    val connectedDevices = activeRoom?.devices ?: state.myDevices
+    val myDevice = connectedDevices.find { it.deviceId == prefs.deviceId }
 
     Column(
         modifier = Modifier
@@ -77,102 +102,160 @@ fun SyncScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Header (Matches Web SyncRoomModal: Live Sync status badge + non-wrapping action)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column {
-                Text("Sync & Listen Together", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black)
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Sync & Listen Together",
+                        color = TextPrimary,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (state.connected) EmeraldDark else ObsidianCard)
+                            .border(
+                                1.dp,
+                                if (state.connected) EmeraldPrimary.copy(alpha = 0.6f) else AmberAccent.copy(alpha = 0.6f),
+                                CircleShape
+                            )
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(if (state.connected) EmeraldBright else AmberAccent)
+                        )
+                        Text(
+                            text = if (state.connected) "Live Sync" else "Reconnecting",
+                            color = if (state.connected) EmeraldBright else AmberAccent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    if (state.connected) "Live SSE Connected • ${prefs.deviceName}"
-                    else if (state.connecting) "Connecting to Sync..."
-                    else "Sync Off (Standalone)",
-                    color = if (state.connected) EmeraldBright else TextSecondary,
-                    fontSize = 12.sp
+                    text = if (activeRoom?.type == "shared") {
+                        "In Shared Room ${activeRoom.name} (#${activeRoom.code}) • ${connectedDevices.size} listener(s)"
+                    } else {
+                        "Synced across your personal devices (${connectedDevices.size} connected)"
+                    },
+                    color = TextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Button(
+            IconButton(
                 onClick = {
-                    if (state.connected || state.connecting) syncClient.disconnect()
-                    else syncClient.connect()
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (state.connected) ObsidianCard else EmeraldPrimary
-                )
+                    syncClient.connect()
+                    scope.launch { syncClient.refreshSnapshot() }
+                }
             ) {
-                Icon(
-                    Icons.Rounded.Sync,
-                    null,
-                    tint = if (state.connected) RoseError else ObsidianBg,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    if (state.connected) "Disconnect" else "Connect",
-                    color = if (state.connected) RoseError else ObsidianBg,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp
-                )
+                Icon(Icons.Rounded.Refresh, contentDescription = "Refresh Sync", tint = EmeraldBright)
             }
+        }
+
+        // 2-Tab Switcher (Matches Web: My Devices vs Listen Together)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = selectedTab == 0,
+                onClick = { selectedTab = 0 },
+                leadingIcon = { Icon(Icons.Rounded.Devices, null, modifier = Modifier.size(16.dp)) },
+                label = {
+                    Text(
+                        "My Devices (${connectedDevices.size})",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = EmeraldPrimary,
+                    selectedLabelColor = ObsidianBg,
+                    selectedLeadingIconColor = ObsidianBg,
+                    containerColor = ObsidianCard,
+                    labelColor = TextSecondary
+                )
+            )
+            FilterChip(
+                selected = selectedTab == 1,
+                onClick = {
+                    selectedTab = 1
+                    scope.launch { syncClient.refreshSnapshot() }
+                },
+                leadingIcon = { Icon(Icons.Rounded.Groups, null, modifier = Modifier.size(16.dp)) },
+                label = {
+                    Text(
+                        if (activeRoom?.type == "shared") "Rooms (#${activeRoom.code})"
+                        else "Listen Together",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = EmeraldPrimary,
+                    selectedLabelColor = ObsidianBg,
+                    selectedLeadingIconColor = ObsidianBg,
+                    containerColor = ObsidianCard,
+                    labelColor = TextSecondary
+                )
+            )
         }
 
         statusMsg?.let {
-            Text(it, color = EmeraldBright, fontSize = 12.sp)
+            Text(it, color = EmeraldBright, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
 
-        // Active Room Card
-        state.activeRoom?.let { room ->
+        if (selectedTab == 0) {
+            // TAB 1: MY DEVICES & AUDIO MODE (Matches Web Tab 1)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(EmeraldDark.copy(alpha = 0.35f))
-                    .border(1.dp, EmeraldPrimary.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                    .background(ObsidianCard)
+                    .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
                     .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            if (room.type == "shared") "Shared Room: ${room.name}" else "Personal Sync Room",
-                            color = TextPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
-                        )
-                        Text(
-                            "Room Code: #${room.code} • ${room.devices.size} device(s)",
-                            color = EmeraldBright,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    if (room.type == "shared") {
-                        OutlinedButton(onClick = {
-                            scope.launch {
-                                syncClient.leaveSharedRoom()
-                                statusMsg = "Left shared room"
-                            }
-                        }) {
-                            Text("Leave", color = RoseError, fontSize = 12.sp)
-                        }
-                    }
-                }
-
-                // Standalone toggle
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Standalone Mode", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Play locally without syncing this phone to other devices", color = TextSecondary, fontSize = 11.sp)
+                        Text("Standalone Mode", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Play locally on this phone without syncing with your other devices",
+                            color = TextSecondary,
+                            fontSize = 11.sp
+                        )
                     }
+                    Spacer(Modifier.width(8.dp))
                     Switch(
                         checked = myDevice?.isStandalone == true,
                         onCheckedChange = { enabled ->
@@ -180,161 +263,247 @@ fun SyncScreen(
                         }
                     )
                 }
+            }
 
-                // Devices list in active room
-                Text("Connected Devices", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                room.devices.forEach { dev ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ObsidianCard)
+                    .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "Connected Devices (${connectedDevices.size})",
+                    color = TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (connectedDevices.isEmpty()) {
+                    Text(
+                        "Open Trax Vault on another device (desktop or phone) to see it here automatically.",
+                        color = TextMuted,
+                        fontSize = 12.sp
+                    )
+                } else {
+                    connectedDevices.forEach { dev ->
+                        val isThisPhone = dev.deviceId == prefs.deviceId
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(ObsidianBg)
+                                .border(
+                                    1.dp,
+                                    if (dev.isAudioOutput) EmeraldPrimary.copy(alpha = 0.5f) else ObsidianBorder,
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                if (dev.isAudioOutput) Icons.Rounded.Speaker else Icons.Rounded.Devices,
+                                null,
+                                tint = if (dev.isAudioOutput) EmeraldBright else TextSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${dev.deviceName}${if (isThisPhone) " (This Phone)" else ""}",
+                                    color = TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = when {
+                                        dev.isStandalone -> "Standalone"
+                                        dev.isAudioOutput -> "Active Audio Output"
+                                        else -> "Remote Controller"
+                                    },
+                                    color = if (dev.isAudioOutput) EmeraldBright else TextMuted,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            if (!dev.isAudioOutput) {
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            syncClient.setDeviceAudioOutput(dev.deviceId, true, exclusive = true)
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        "Play Here",
+                                        color = EmeraldBright,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // TAB 2: LISTEN TOGETHER (SHARED ROOMS) — Matches Web Tab 2
+            if (activeRoom?.type == "shared") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(EmeraldDark.copy(alpha = 0.4f))
+                        .border(1.dp, EmeraldPrimary.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(ObsidianCard)
-                            .padding(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            if (dev.isAudioOutput) Icons.Rounded.Speaker else Icons.Rounded.Devices,
-                            null,
-                            tint = if (dev.isAudioOutput) EmeraldBright else TextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
+                            Text(activeRoom.name, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             Text(
-                                "${dev.deviceName}${if (dev.deviceId == prefs.deviceId) " (This Phone)" else ""}",
-                                color = TextPrimary,
-                                fontSize = 13.sp,
+                                "Room Code: #${activeRoom.code} • ${activeRoom.devices.size} listener(s)",
+                                color = EmeraldBright,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
-                            Text(
-                                when {
-                                    dev.isStandalone -> "Standalone"
-                                    dev.isAudioOutput -> "Active Audio Output"
-                                    else -> "Remote Controller"
-                                },
-                                color = if (dev.isAudioOutput) EmeraldBright else TextMuted,
-                                fontSize = 11.sp
-                            )
                         }
-                        if (!dev.isAudioOutput) {
-                            OutlinedButton(
-                                onClick = {
-                                    scope.launch { syncClient.setDeviceAudioOutput(dev.deviceId, true, exclusive = true) }
+                        IconButton(onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("Room Code", activeRoom.code))
+                            statusMsg = "Copied room code ${activeRoom.code}"
+                        }) {
+                            Icon(Icons.Rounded.ContentCopy, "Copy Code", tint = EmeraldBright)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                syncClient.leaveSharedRoom()
+                                statusMsg = "Returned to your Personal Sync Room"
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = RoseError)
+                    ) {
+                        Text("Leave Shared Room", maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+
+            // Join by Code
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ObsidianCard)
+                    .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Join Room by Code", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = joinCode,
+                        onValueChange = { joinCode = it.uppercase().take(6) },
+                        placeholder = { Text("6-char code") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            if (joinCode.isNotBlank()) {
+                                scope.launch {
+                                    val res = syncClient.joinSharedRoom(joinCode)
+                                    statusMsg = if (res.isSuccess) "Joined room #$joinCode"
+                                    else "Failed: ${res.exceptionOrNull()?.message}"
+                                    if (res.isSuccess) joinCode = ""
                                 }
-                            ) {
-                                Text("Play Here", color = EmeraldBright, fontSize = 11.sp)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                    ) {
+                        Text("Join", color = ObsidianBg, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                    }
+                }
+
+                if (state.publicRooms.isNotEmpty()) {
+                    Text("Public Listening Rooms", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    state.publicRooms.forEach { pub ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(ObsidianBg)
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(pub.name, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("Host: ${pub.hostUsername} • #${pub.code}", color = TextSecondary, fontSize = 11.sp)
+                            }
+                            OutlinedButton(onClick = {
+                                scope.launch {
+                                    syncClient.joinSharedRoom(pub.code)
+                                    statusMsg = "Joined ${pub.name}"
+                                }
+                            }) {
+                                Text("Join", color = EmeraldBright, fontSize = 11.sp, maxLines = 1, softWrap = false)
                             }
                         }
                     }
                 }
             }
-        }
 
-        // Join Room by Code
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(ObsidianCard)
-                .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Groups, null, tint = EmeraldPrimary, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Join Listen Together Room", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Create Shared Room
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ObsidianCard)
+                    .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Create Shared Room", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 OutlinedTextField(
-                    value = joinCode,
-                    onValueChange = { joinCode = it.uppercase() },
-                    placeholder = { Text("Room code (e.g. A1B2C3)") },
+                    value = newRoomName,
+                    onValueChange = { newRoomName = it },
+                    placeholder = { Text("Room name (e.g. Chill Session)") },
                     singleLine = true,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Public Room", color = TextSecondary, fontSize = 13.sp)
+                    Switch(checked = isPublicRoom, onCheckedChange = { isPublicRoom = it })
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Guests Can Control Playback", color = TextSecondary, fontSize = 13.sp)
+                    Switch(checked = guestsCanControl, onCheckedChange = { guestsCanControl = it })
+                }
                 Button(
                     onClick = {
-                        if (joinCode.isNotBlank()) {
-                            syncClient.connect()
-                            scope.launch {
-                                val res = syncClient.joinSharedRoom(joinCode)
-                                statusMsg = if (res.isSuccess) "Joined room #$joinCode" else "Failed: ${res.exceptionOrNull()?.message}"
-                            }
+                        val roomName = newRoomName.ifBlank { "${prefs.username.value.ifBlank { "My" }}'s Room" }
+                        scope.launch {
+                            val res = syncClient.createSharedRoom(roomName, isPublicRoom, guestsCanControl)
+                            statusMsg = if (res.isSuccess) "Created room \"$roomName\""
+                            else "Failed: ${res.exceptionOrNull()?.message}"
+                            if (res.isSuccess) newRoomName = ""
                         }
                     },
+                    modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
                 ) {
-                    Text("Join", color = ObsidianBg, fontWeight = FontWeight.Bold)
+                    Text("Create & Host Room", color = ObsidianBg, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 }
-            }
-
-            if (state.publicRooms.isNotEmpty()) {
-                Text("Public Rooms", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                state.publicRooms.forEach { pub ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(ObsidianBg)
-                            .padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(pub.name, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Host: ${pub.hostUsername} • #${pub.code}", color = TextSecondary, fontSize = 11.sp)
-                        }
-                        OutlinedButton(onClick = {
-                            syncClient.connect()
-                            scope.launch { syncClient.joinSharedRoom(pub.code) }
-                        }) {
-                            Text("Join", color = EmeraldBright, fontSize = 11.sp)
-                        }
-                    }
-                }
-            }
-        }
-
-        // Create Shared Room
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(ObsidianCard)
-                .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text("Create Shared Room", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            OutlinedTextField(
-                value = newRoomName,
-                onValueChange = { newRoomName = it },
-                placeholder = { Text("Room name (e.g. Chill Session)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Public Room", color = TextSecondary, fontSize = 13.sp)
-                Switch(checked = isPublicRoom, onCheckedChange = { isPublicRoom = it })
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Guests Can Control Playback", color = TextSecondary, fontSize = 13.sp)
-                Switch(checked = guestsCanControl, onCheckedChange = { guestsCanControl = it })
-            }
-            Button(
-                onClick = {
-                    val roomName = newRoomName.ifBlank { "${prefs.username.value.ifBlank { "My" }}'s Room" }
-                    syncClient.connect()
-                    scope.launch {
-                        val res = syncClient.createSharedRoom(roomName, isPublicRoom, guestsCanControl)
-                        statusMsg = if (res.isSuccess) "Created room \"$roomName\"" else "Failed: ${res.exceptionOrNull()?.message}"
-                        newRoomName = ""
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
-            ) {
-                Text("Create & Host Room", color = ObsidianBg, fontWeight = FontWeight.Bold)
             }
         }
 

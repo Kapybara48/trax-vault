@@ -182,7 +182,9 @@ class SyncSseClient(
             hostUserId = obj["hostUserId"]?.jsonPrimitive?.intOrNull ?: 0,
             hostUsername = obj["hostUsername"]?.jsonPrimitive?.contentOrNull ?: "",
             isPublic = obj["isPublic"]?.jsonPrimitive?.booleanOrNull ?: false,
-            guestsCanControl = obj["guestsCanControl"]?.jsonPrimitive?.booleanOrNull ?: false,
+            guestsCanControl = obj["allowGuestControl"]?.jsonPrimitive?.booleanOrNull
+                ?: obj["guestsCanControl"]?.jsonPrimitive?.booleanOrNull
+                ?: false,
             devices = devices,
             state = playbackState
         )
@@ -218,11 +220,11 @@ class SyncSseClient(
             put("action", "create_room")
             put("deviceId", prefs.deviceId)
             put("deviceName", prefs.deviceName)
-            put("name", name)
+            put("roomName", name)
             put("isPublic", isPublic)
-            put("guestsCanControl", guestsCanControl)
+            put("allowGuestControl", guestsCanControl)
         }
-        return api.sendSyncAction(payload).map { Unit }
+        return api.sendSyncAction(payload).onSuccess { handleEventPayload(it) }.map { Unit }
     }
 
     suspend fun joinSharedRoom(roomCode: String): Result<Unit> {
@@ -232,7 +234,7 @@ class SyncSseClient(
             put("deviceName", prefs.deviceName)
             put("roomCode", roomCode.trim().uppercase())
         }
-        return api.sendSyncAction(payload).map { Unit }
+        return api.sendSyncAction(payload).onSuccess { handleEventPayload(it) }.map { Unit }
     }
 
     suspend fun leaveSharedRoom(): Result<Unit> {
@@ -240,7 +242,7 @@ class SyncSseClient(
             put("action", "leave_room")
             put("deviceId", prefs.deviceId)
         }
-        return api.sendSyncAction(payload).map { Unit }
+        return api.sendSyncAction(payload).onSuccess { handleEventPayload(it) }.map { Unit }
     }
 
     suspend fun setDeviceAudioOutput(targetDeviceId: String, isAudioOutput: Boolean, exclusive: Boolean = true): Result<Unit> {
@@ -251,7 +253,33 @@ class SyncSseClient(
             put("isAudioOutput", isAudioOutput)
             put("exclusive", exclusive)
         }
-        return api.sendSyncAction(payload).map { Unit }
+        return api.sendSyncAction(payload).onSuccess { handleEventPayload(it) }.map { Unit }
+    }
+
+    suspend fun syncWithDevice(targetDeviceId: String, audioOutputOnCaller: Boolean = false): Result<Unit> {
+        val payload = buildJsonObject {
+            put("action", "sync_with_device")
+            put("deviceId", prefs.deviceId)
+            put("targetDeviceId", targetDeviceId)
+            put("audioOutputOnCaller", audioOutputOnCaller)
+        }
+        return api.sendSyncAction(payload).onSuccess { handleEventPayload(it) }.map { Unit }
+    }
+
+    suspend fun renameDevice(newName: String): Result<Unit> {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return Result.failure(IllegalArgumentException("Empty name"))
+        prefs.setDeviceName(trimmed)
+        val payload = buildJsonObject {
+            put("action", "rename_device")
+            put("deviceId", prefs.deviceId)
+            put("deviceName", trimmed)
+        }
+        return api.sendSyncAction(payload).onSuccess { handleEventPayload(it) }.map { Unit }
+    }
+
+    suspend fun refreshSnapshot(): Result<Unit> {
+        return api.fetchSyncSnapshot(prefs.deviceId).onSuccess { handleEventPayload(it) }.map { Unit }
     }
 
     suspend fun setStandaloneMode(standalone: Boolean): Result<Unit> {
@@ -260,6 +288,6 @@ class SyncSseClient(
             put("deviceId", prefs.deviceId)
             put("isStandalone", standalone)
         }
-        return api.sendSyncAction(payload).map { Unit }
+        return api.sendSyncAction(payload).onSuccess { handleEventPayload(it) }.map { Unit }
     }
 }

@@ -69,8 +69,9 @@ fun TraxVaultApp(app: TraxVaultApplication) {
             return@TraxVaultTheme
         }
 
-        // Background catalog sync on launch (non-blocking — Room renders immediately offline!)
+        // Background catalog sync & automatic Live Sync connection on launch (matches Web behavior)
         LaunchedEffect(Unit) {
+            app.syncClient.connect()
             app.repository.syncCatalog()
         }
 
