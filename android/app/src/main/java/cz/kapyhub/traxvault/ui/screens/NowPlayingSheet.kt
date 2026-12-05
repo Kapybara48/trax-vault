@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
@@ -65,6 +66,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -124,18 +126,28 @@ fun NowPlayingSheet(
             ) {}
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .padding(horizontal = 20.dp, vertical = 10.dp)
     ) {
-        // Top Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            IconButton(onClick = onDismiss) {
-                Icon(Icons.Rounded.KeyboardArrowDown, "Collapse", tint = TextPrimary, modifier = Modifier.size(30.dp))
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+        // TOP VISUAL AREA:
+        // - In Artwork mode (tab 0): subtle album label at top, big artwork in center, title/artist below artwork
+        // - In Lyrics/Queue mode (tab 1/2): compact Track Name + Artist + mini cover pushed UP to the top, Lyrics/Queue in the middle!
+        if (activeTab == 0) {
+            // Minimal visual-only top bar (no hard-to-reach action buttons at top!)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(36.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(ObsidianBorder)
+                        .clickable { onDismiss() }
+                )
+                Spacer(Modifier.height(8.dp))
                 Text(
                     text = if (state.isPlayingOfflineFile) "PLAYING OFFLINE" else "NOW PLAYING",
                     color = if (state.isPlayingOfflineFile) EmeraldBright else TextSecondary,
@@ -152,51 +164,129 @@ fun NowPlayingSheet(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Row {
-                IconButton(onClick = { activeTab = if (activeTab == 1) 0 else 1 }) {
-                    Icon(
-                        Icons.Rounded.Lyrics,
-                        "Lyrics",
-                        tint = if (activeTab == 1) EmeraldBright else TextSecondary
+
+            // Big Artwork Visual pushed up in center
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                ArtworkImage(
+                    model = coverModel,
+                    contentDescription = track.title,
+                    modifier = Modifier
+                        .fillMaxWidth(0.90f)
+                        .aspectRatio(1f),
+                    cornerRadius = 20.dp
+                )
+            }
+
+            // Track Title + Artist + Fidelity Badge above controls
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = track.title,
+                    color = TextPrimary,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = track.displayArtist,
+                    color = TextSecondary,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = track.fidelityLabel,
+                        color = EmeraldBright,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(EmeraldDark)
+                            .border(1.dp, EmeraldPrimary, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
                     )
-                }
-                IconButton(onClick = { activeTab = if (activeTab == 2) 0 else 2 }) {
-                    Icon(
-                        Icons.Rounded.QueueMusic,
-                        "Queue",
-                        tint = if (activeTab == 2) EmeraldBright else TextSecondary
-                    )
+                    if (state.isPlayingOfflineFile) {
+                        Text(
+                            text = "LOCAL FILE",
+                            color = ObsidianBg,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(EmeraldPrimary)
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
                 }
             }
-        }
-
-        // Main Center Area: Artwork / Synced Lyrics / Queue
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            contentAlignment = Alignment.Center
-        ) {
-            when (activeTab) {
-                0 -> {
-                    ArtworkImage(
-                        model = coverModel,
-                        contentDescription = track.title,
-                        modifier = Modifier
-                            .fillMaxWidth(0.88f)
-                            .aspectRatio(1f),
-                        cornerRadius = 20.dp
+        } else {
+            // Lyrics / Queue mode: Track Name + Artist + Mini Artwork pushed UP to the top!
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                ArtworkImage(
+                    model = coverModel,
+                    contentDescription = track.title,
+                    modifier = Modifier.size(46.dp),
+                    cornerRadius = 10.dp
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track.title,
+                        color = TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = track.displayArtist,
+                        color = TextSecondary,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                Text(
+                    text = track.format.uppercase(),
+                    color = EmeraldBright,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(EmeraldDark)
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                )
+            }
 
-                1 -> {
+            // Lyrics / Queue centered in the middle!
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                if (activeTab == 1) {
                     LyricsPanel(
                         state = state,
                         onSeekTo = { playerController.seekTo(it) }
                     )
-                }
-
-                2 -> {
+                } else {
                     QueuePanel(
                         state = state,
                         onJump = { playerController.jumpToQueueIndex(it) },
@@ -206,58 +296,10 @@ fun NowPlayingSheet(
             }
         }
 
-        // Track Title + Fidelity Badge
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = track.title,
-                color = TextPrimary,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Black,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = track.displayArtist,
-                color = TextSecondary,
-                fontSize = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = track.fidelityLabel,
-                    color = EmeraldBright,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(EmeraldDark)
-                        .border(1.dp, EmeraldPrimary, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                )
-                if (state.isPlayingOfflineFile) {
-                    Text(
-                        text = "LOCAL FILE",
-                        color = ObsidianBg,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(EmeraldPrimary)
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
-                    )
-                }
-            }
-        }
+        Spacer(Modifier.height(6.dp))
 
-        Spacer(Modifier.height(10.dp))
-
-        // Scrubber
+        // BOTTOM ONE-HAND ERGONOMIC CONTROLS ZONE:
+        // Scrubber + Transport Controls + Mode Switcher (Artwork / Lyrics / Queue / Close) all within easy thumb reach!
         Slider(
             value = sliderValue,
             onValueChange = {
@@ -284,7 +326,7 @@ fun NowPlayingSheet(
             Text(formatDuration(state.durationMs), color = TextSecondary, fontSize = 11.sp)
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
 
         // Transport Controls
         Row(
@@ -305,7 +347,7 @@ fun NowPlayingSheet(
             }
             Box(
                 modifier = Modifier
-                    .size(66.dp)
+                    .size(64.dp)
                     .clip(CircleShape)
                     .background(EmeraldPrimary)
                     .clickable { playerController.togglePlayPause() },
@@ -335,7 +377,85 @@ fun NowPlayingSheet(
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
+
+        // Bottom Thumb Bar: Collapse + Artwork / Lyrics / Queue switcher
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(ObsidianCard)
+                .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BottomModeButton(
+                icon = Icons.Rounded.KeyboardArrowDown,
+                label = "Close",
+                selected = false,
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f)
+            )
+            BottomModeButton(
+                icon = Icons.Rounded.Album,
+                label = "Art",
+                selected = activeTab == 0,
+                onClick = { activeTab = 0 },
+                modifier = Modifier.weight(1f)
+            )
+            BottomModeButton(
+                icon = Icons.Rounded.Lyrics,
+                label = "Lyrics",
+                selected = activeTab == 1,
+                onClick = { activeTab = if (activeTab == 1) 0 else 1 },
+                modifier = Modifier.weight(1f)
+            )
+            BottomModeButton(
+                icon = Icons.Rounded.QueueMusic,
+                label = "Queue",
+                selected = activeTab == 2,
+                onClick = { activeTab = if (activeTab == 2) 0 else 2 },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Spacer(Modifier.height(4.dp))
+    }
+}
+
+@Composable
+private fun BottomModeButton(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) EmeraldDark else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(vertical = 9.dp, horizontal = 4.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (selected) EmeraldBright else TextSecondary,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = label,
+            color = if (selected) EmeraldBright else TextSecondary,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
@@ -375,7 +495,7 @@ private fun LyricsPanel(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(vertical = 8.dp)
+            .padding(vertical = 6.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(ObsidianCard)
             .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
@@ -479,7 +599,7 @@ private fun QueuePanel(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(vertical = 8.dp)
+            .padding(vertical = 6.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(ObsidianCard)
             .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
@@ -499,7 +619,7 @@ private fun QueuePanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (isCurrent) EmeraldDark.copy(alpha = 0.5f) else Color.Transparent)
+                        .background(if (isCurrent) EmeraldSurfaceTint else Color.Transparent)
                         .clickable { onJump(idx) }
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically

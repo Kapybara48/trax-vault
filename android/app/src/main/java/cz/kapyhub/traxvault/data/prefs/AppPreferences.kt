@@ -31,6 +31,9 @@ class AppPreferences(context: Context) {
     private val _downloadQuality = MutableStateFlow(prefs.getString(KEY_DOWNLOAD_QUALITY, "original") ?: "original")
     val downloadQuality: StateFlow<String> = _downloadQuality.asStateFlow()
 
+    private val _albumGridColumns = MutableStateFlow(prefs.getInt(KEY_ALBUM_GRID_COLUMNS, 2).coerceIn(2, 4))
+    val albumGridColumns: StateFlow<Int> = _albumGridColumns.asStateFlow()
+
     private val _lastSyncedAt = MutableStateFlow(prefs.getLong(KEY_LAST_SYNCED_AT, 0L))
     val lastSyncedAt: StateFlow<Long> = _lastSyncedAt.asStateFlow()
 
@@ -95,6 +98,12 @@ class AppPreferences(context: Context) {
         _downloadQuality.value = quality
     }
 
+    fun setAlbumGridColumns(columns: Int) {
+        val clamped = columns.coerceIn(2, 4)
+        prefs.edit().putInt(KEY_ALBUM_GRID_COLUMNS, clamped).apply()
+        _albumGridColumns.value = clamped
+    }
+
     fun setDeviceName(name: String) {
         prefs.edit().putString(KEY_DEVICE_NAME, name.trim()).apply()
     }
@@ -135,6 +144,7 @@ class AppPreferences(context: Context) {
         private const val KEY_SERVER_VERSION = "server_version"
         private const val KEY_STREAMING_QUALITY = "streaming_quality"
         private const val KEY_DOWNLOAD_QUALITY = "download_quality"
+        private const val KEY_ALBUM_GRID_COLUMNS = "album_grid_columns"
         private const val KEY_LAST_SYNCED_AT = "last_synced_at"
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_DEVICE_NAME = "device_name"

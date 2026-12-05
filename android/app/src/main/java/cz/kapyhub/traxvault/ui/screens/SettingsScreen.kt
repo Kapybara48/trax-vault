@@ -69,6 +69,7 @@ fun SettingsScreen(
     val serverVersion by repository.prefs.serverVersion.collectAsState()
     val streamingQuality by repository.prefs.streamingQuality.collectAsState()
     val downloadQuality by repository.prefs.downloadQuality.collectAsState()
+    val albumGridColumns by repository.prefs.albumGridColumns.collectAsState()
     val isSyncing by repository.isSyncing.collectAsState()
     val downloadedTracks by repository.observeDownloadedTracks().collectAsState(initial = emptyList())
     val totalDownloadBytes by repository.observeTotalDownloadBytes().collectAsState(initial = 0L)
@@ -121,6 +122,30 @@ fun SettingsScreen(
                     Icon(Icons.Rounded.OpenInBrowser, null, tint = EmeraldBright)
                     Spacer(Modifier.width(4.dp))
                     Text("Web Admin", color = TextPrimary, fontSize = 12.sp)
+                }
+            }
+        }
+
+        // Library Appearance Card (Album Grid Columns)
+        SettingsCard(title = "Library Appearance") {
+            Text(
+                "Number of album columns shown in Library grid view.",
+                color = TextSecondary,
+                fontSize = 11.sp
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                listOf(2, 3, 4).forEach { cols ->
+                    FilterChip(
+                        selected = albumGridColumns == cols,
+                        onClick = { repository.prefs.setAlbumGridColumns(cols) },
+                        label = { Text("$cols Columns", fontSize = 12.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = EmeraldDark,
+                            selectedLabelColor = EmeraldBright,
+                            containerColor = ObsidianBg,
+                            labelColor = TextSecondary
+                        )
+                    )
                 }
             }
         }

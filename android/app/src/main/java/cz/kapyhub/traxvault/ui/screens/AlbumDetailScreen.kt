@@ -16,12 +16,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -52,6 +54,9 @@ import cz.kapyhub.traxvault.ui.theme.EmeraldBright
 import cz.kapyhub.traxvault.ui.theme.EmeraldPrimary
 import cz.kapyhub.traxvault.ui.theme.EmeraldSurfaceTint
 import cz.kapyhub.traxvault.ui.theme.ObsidianBg
+import cz.kapyhub.traxvault.ui.theme.ObsidianBorder
+import cz.kapyhub.traxvault.ui.theme.ObsidianCard
+import cz.kapyhub.traxvault.ui.theme.TextMuted
 import cz.kapyhub.traxvault.ui.theme.TextPrimary
 import cz.kapyhub.traxvault.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
@@ -78,6 +83,13 @@ fun AlbumDetailScreen(
         downloadedTracks.firstOrNull { it.albumId == albumId && !it.localCoverPath.isNullOrBlank() }?.localCoverPath
     }
     val allDownloaded = tracks.isNotEmpty() && tracks.all { it.id in downloadedIds }
+    val discGroups = remember(tracks) {
+        tracks.groupBy { it.discNumber.coerceAtLeast(1) }.toSortedMap()
+    }
+    val hasMultipleDiscs = discGroups.size > 1
+    val globalIndexByTrackId = remember(tracks) {
+        tracks.mapIndexed { idx, t -> t.id to idx }.toMap()
+    }
 
     var addToPlaylistTrack by remember { mutableStateOf<TrackEntity?>(null) }
     var showCreatePlaylistForTrack by remember { mutableStateOf<TrackEntity?>(null) }
@@ -172,22 +184,82 @@ fun AlbumDetailScreen(
             }
         }
 
-        itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
-            TrackRowItem(
-                track = track,
-                indexLabel = "${track.trackNumber}",
-                isCurrent = playerState.currentTrack?.id == track.id,
-                isDownloaded = track.id in downloadedIds,
-                isQueuedForDownload = track.id in dlState.queuedTrackIds,
-                onClick = { playerController.playTracks(tracks, index) },
-                onPlayNext = { playerController.playNext(track) },
-                onAddToQueue = { playerController.addToQueue(track) },
-                onAddToPlaylist = { addToPlaylistTrack = track },
-                onDownloadOrDelete = {
-                    if (track.id in downloadedIds) downloadManager.deleteTrackDownload(track.id)
-                    else downloadManager.enqueueTracks(listOf(track))
+        if (hasMultipleDiscs) {
+            discGroups.forEach { (discNum, discTracks) ->
+                item(key = "disc_header_$discNum") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(ObsidianBg)
+                            .padding(top = if (discNum == discGroups.firstKey()) 4.dp else 14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(ObsidianCard)
+                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Album,
+                                contentDescription = null,
+                                tint = EmeraldBright,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Disc $discNum",
+                                color = EmeraldBright,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${discTracks.size} ${if (discTracks.size == 1) "track" else "tracks"}",
+                                color = TextMuted,
+                                fontSize = 11.sp
+                            )
+                        }
+                        HorizontalDivider(color = ObsidianBorder)
+                    }
                 }
-            )
+                itemsIndexed(discTracks, key = { _, t -> t.id }) { _, track ->
+                    val globalIdx = globalIndexByTrackId[track.id] ?: 0
+                    TrackRowItem(
+                        track = track,
+                        indexLabel = "${track.trackNumber}",
+                        isCurrent = playerState.currentTrack?.id == track.id,
+                        isDownloaded = track.id in downloadedIds,
+                        isQueuedForDownload = track.id in dlState.queuedTrackIds,
+                        onClick = { playerController.playTracks(tracks, globalIdx) },
+                        onPlayNext = { playerController.playNext(track) },
+                        onAddToQueue = { playerController.addToQueue(track) },
+                        onAddToPlaylist = { addToPlaylistTrack = track },
+                        onDownloadOrDelete = {
+                            if (track.id in downloadedIds) downloadManager.deleteTrackDownload(track.id)
+                            else downloadManager.enqueueTracks(listOf(track))
+                        }
+                    )
+                }
+            }
+        } else {
+            itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
+                TrackRowItem(
+                    track = track,
+                    indexLabel = "${track.trackNumber}",
+                    isCurrent = playerState.currentTrack?.id == track.id,
+                    isDownloaded = track.id in downloadedIds,
+                    isQueuedForDownload = track.id in dlState.queuedTrackIds,
+                    onClick = { playerController.playTracks(tracks, index) },
+                    onPlayNext = { playerController.playNext(track) },
+                    onAddToQueue = { playerController.addToQueue(track) },
+                    onAddToPlaylist = { addToPlaylistTrack = track },
+                    onDownloadOrDelete = {
+                        if (track.id in downloadedIds) downloadManager.deleteTrackDownload(track.id)
+                        else downloadManager.enqueueTracks(listOf(track))
+                    }
+                )
+            }
         }
 
         item { Spacer(Modifier.height(24.dp)) }

@@ -23,9 +23,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -35,7 +39,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -48,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,11 +70,22 @@ import cz.kapyhub.traxvault.ui.theme.EmeraldSurfaceTint
 import cz.kapyhub.traxvault.ui.theme.ObsidianBg
 import cz.kapyhub.traxvault.ui.theme.ObsidianBorder
 import cz.kapyhub.traxvault.ui.theme.ObsidianCard
+import cz.kapyhub.traxvault.ui.theme.ObsidianSurface
 import cz.kapyhub.traxvault.ui.theme.RoseError
 import cz.kapyhub.traxvault.ui.theme.TextMuted
 import cz.kapyhub.traxvault.ui.theme.TextPrimary
 import cz.kapyhub.traxvault.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
+
+@Composable
+private fun visibleSwitchColors() = SwitchDefaults.colors(
+    checkedThumbColor = Color.White,
+    checkedTrackColor = EmeraldPrimary,
+    checkedBorderColor = EmeraldPrimary,
+    uncheckedThumbColor = Color(0xFFE4E4E7),
+    uncheckedTrackColor = Color(0xFF52525B),
+    uncheckedBorderColor = Color(0xFF71717A)
+)
 
 @Composable
 fun SyncScreen(
@@ -90,10 +108,14 @@ fun SyncScreen(
     var isPublicRoom by remember { mutableStateOf(true) }
     var guestsCanControl by remember { mutableStateOf(true) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var renameInput by remember { mutableStateOf(prefs.deviceName) }
 
     val activeRoom = state.activeRoom
     val connectedDevices = activeRoom?.devices ?: state.myDevices
     val myDevice = connectedDevices.find { it.deviceId == prefs.deviceId }
+    val isMyStandalone = myDevice?.isStandalone == true
+    val isMyAudioOutput = myDevice?.isAudioOutput ?: true
 
     Column(
         modifier = Modifier
@@ -129,7 +151,7 @@ fun SyncScreen(
                             .background(if (state.connected) EmeraldDark else ObsidianCard)
                             .border(
                                 1.dp,
-                                if (state.connected) EmeraldPrimary.copy(alpha = 0.6f) else AmberAccent.copy(alpha = 0.6f),
+                                if (state.connected) EmeraldPrimary else AmberAccent,
                                 CircleShape
                             )
                             .padding(horizontal = 8.dp, vertical = 3.dp),
@@ -233,7 +255,7 @@ fun SyncScreen(
         }
 
         if (selectedTab == 0) {
-            // TAB 1: MY DEVICES & AUDIO MODE (Matches Web Tab 1)
+            // TAB 1: THIS PHONE AUDIO MODE & CONNECTED DEVICES (Matches Web 1-to-1!)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -241,8 +263,89 @@ fun SyncScreen(
                     .background(ObsidianCard)
                     .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
                     .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("This Phone", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(prefs.deviceName, color = EmeraldBright, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                    OutlinedButton(onClick = {
+                        renameInput = prefs.deviceName
+                        showRenameDialog = true
+                    }) {
+                        Icon(Icons.Rounded.Edit, null, tint = TextSecondary, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Rename", color = TextPrimary, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                    }
+                }
+
+                // This Phone Audio Output Mode (Matches Web: Play Audio Here vs Remote Control / Companion Only!)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Audio Output Mode", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = !isMyStandalone && isMyAudioOutput,
+                            onClick = {
+                                scope.launch {
+                                    if (isMyStandalone) syncClient.setStandaloneMode(false)
+                                    syncClient.setDeviceAudioOutput(prefs.deviceId, isAudioOutput = true, exclusive = false)
+                                    statusMsg = "Playing synced audio on this phone"
+                                }
+                            },
+                            leadingIcon = { Icon(Icons.Rounded.VolumeUp, null, modifier = Modifier.size(15.dp)) },
+                            label = { Text("Play Audio Here", fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = EmeraldDark,
+                                selectedLabelColor = EmeraldBright,
+                                selectedLeadingIconColor = EmeraldBright,
+                                containerColor = ObsidianBg,
+                                labelColor = TextSecondary
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = !isMyStandalone && !isMyAudioOutput,
+                            onClick = {
+                                scope.launch {
+                                    if (isMyStandalone) syncClient.setStandaloneMode(false)
+                                    syncClient.setDeviceAudioOutput(prefs.deviceId, isAudioOutput = false, exclusive = false)
+                                    statusMsg = "Remote Control Only (connected without playing sound)"
+                                }
+                            },
+                            leadingIcon = { Icon(Icons.Rounded.VolumeOff, null, modifier = Modifier.size(15.dp)) },
+                            label = { Text("Remote Only", fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = EmeraldDark,
+                                selectedLabelColor = EmeraldBright,
+                                selectedLeadingIconColor = EmeraldBright,
+                                containerColor = ObsidianBg,
+                                labelColor = TextSecondary
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Text(
+                        text = if (!isMyStandalone && !isMyAudioOutput) {
+                            "Connected as a Remote / Companion: controls playback and shows live synced lyrics without playing sound on this phone."
+                        } else if (!isMyStandalone) {
+                            "Audio plays on this phone in sync with your room."
+                        } else {
+                            "Standalone mode is active — this phone plays independently."
+                        },
+                        color = TextMuted,
+                        fontSize = 11.sp
+                    )
+                }
+
+                // Standalone Mode Toggle with high-contrast light grey unchecked colors
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -251,21 +354,23 @@ fun SyncScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Standalone Mode", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            "Play locally on this phone without syncing with your other devices",
+                            "Play locally without syncing with your other devices",
                             color = TextSecondary,
                             fontSize = 11.sp
                         )
                     }
                     Spacer(Modifier.width(8.dp))
                     Switch(
-                        checked = myDevice?.isStandalone == true,
+                        checked = isMyStandalone,
                         onCheckedChange = { enabled ->
                             scope.launch { syncClient.setStandaloneMode(enabled) }
-                        }
+                        },
+                        colors = visibleSwitchColors()
                     )
                 }
             }
 
+            // Connected Devices List (with Audio Toggle, Exclusive Play Only Here, and Sync With Device)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -290,60 +395,100 @@ fun SyncScreen(
                 } else {
                     connectedDevices.forEach { dev ->
                         val isThisPhone = dev.deviceId == prefs.deviceId
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(ObsidianBg)
                                 .border(
                                     1.dp,
-                                    if (dev.isAudioOutput) EmeraldPrimary.copy(alpha = 0.5f) else ObsidianBorder,
+                                    if (dev.isAudioOutput && !dev.isStandalone) EmeraldPrimary else ObsidianBorder,
                                     RoundedCornerShape(10.dp)
                                 )
                                 .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                if (dev.isAudioOutput) Icons.Rounded.Speaker else Icons.Rounded.Devices,
-                                null,
-                                tint = if (dev.isAudioOutput) EmeraldBright else TextSecondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${dev.deviceName}${if (isThisPhone) " (This Phone)" else ""}",
-                                    color = TextPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    if (dev.isAudioOutput && !dev.isStandalone) Icons.Rounded.Speaker else Icons.Rounded.Devices,
+                                    null,
+                                    tint = if (dev.isAudioOutput && !dev.isStandalone) EmeraldBright else TextSecondary,
+                                    modifier = Modifier.size(20.dp)
                                 )
-                                Text(
-                                    text = when {
-                                        dev.isStandalone -> "Standalone"
-                                        dev.isAudioOutput -> "Active Audio Output"
-                                        else -> "Remote Controller"
-                                    },
-                                    color = if (dev.isAudioOutput) EmeraldBright else TextMuted,
-                                    fontSize = 11.sp
-                                )
-                            }
-                            if (!dev.isAudioOutput) {
-                                OutlinedButton(
-                                    onClick = {
-                                        scope.launch {
-                                            syncClient.setDeviceAudioOutput(dev.deviceId, true, exclusive = true)
-                                        }
-                                    }
-                                ) {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        "Play Here",
-                                        color = EmeraldBright,
-                                        fontSize = 11.sp,
+                                        text = "${dev.deviceName}${if (isThisPhone) " (This Phone)" else ""}",
+                                        color = TextPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
-                                        softWrap = false
+                                        overflow = TextOverflow.Ellipsis
                                     )
+                                    Text(
+                                        text = when {
+                                            dev.isStandalone -> "Standalone"
+                                            dev.isAudioOutput -> "Playing Audio (Synced)"
+                                            else -> "Remote / Companion (Muted)"
+                                        },
+                                        color = if (dev.isAudioOutput && !dev.isStandalone) EmeraldBright else TextMuted,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (!dev.isStandalone) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch {
+                                                syncClient.setDeviceAudioOutput(dev.deviceId, !dev.isAudioOutput, exclusive = false)
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            if (dev.isAudioOutput) "Mute Device" else "Enable Sound",
+                                            color = if (dev.isAudioOutput) TextSecondary else EmeraldBright,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch {
+                                                syncClient.setDeviceAudioOutput(dev.deviceId, true, exclusive = true)
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            "Play Only Here",
+                                            color = EmeraldBright,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                } else if (!isThisPhone) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch {
+                                                syncClient.syncWithDevice(dev.deviceId, audioOutputOnCaller = false)
+                                                statusMsg = "Synced with ${dev.deviceName}"
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Sync With This Device", color = EmeraldBright, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                                    }
                                 }
                             }
                         }
@@ -484,11 +629,11 @@ fun SyncScreen(
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Public Room", color = TextSecondary, fontSize = 13.sp)
-                    Switch(checked = isPublicRoom, onCheckedChange = { isPublicRoom = it })
+                    Switch(checked = isPublicRoom, onCheckedChange = { isPublicRoom = it }, colors = visibleSwitchColors())
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Guests Can Control Playback", color = TextSecondary, fontSize = 13.sp)
-                    Switch(checked = guestsCanControl, onCheckedChange = { guestsCanControl = it })
+                    Switch(checked = guestsCanControl, onCheckedChange = { guestsCanControl = it }, colors = visibleSwitchColors())
                 }
                 Button(
                     onClick = {
@@ -509,5 +654,41 @@ fun SyncScreen(
         }
 
         Spacer(Modifier.height(24.dp))
+    }
+
+    if (showRenameDialog) {
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            containerColor = ObsidianSurface,
+            title = { Text("Rename This Device", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = renameInput,
+                    onValueChange = { renameInput = it },
+                    label = { Text("Device Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showRenameDialog = false
+                        scope.launch {
+                            syncClient.renameDevice(renameInput)
+                            statusMsg = "Device renamed to ${renameInput.trim()}"
+                        }
+                    },
+                    enabled = renameInput.isNotBlank()
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameDialog = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
     }
 }

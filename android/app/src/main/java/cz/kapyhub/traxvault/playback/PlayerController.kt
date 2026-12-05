@@ -112,11 +112,29 @@ class PlayerController(
         }
     }
 
+    private fun isRemoteCompanionMode(): Boolean {
+        val syncState = syncClient.state.value
+        if (!syncState.connected) return false
+        val myDevice = syncState.activeRoom?.devices?.find { it.deviceId == repository.prefs.deviceId }
+        return myDevice != null && !myDevice.isStandalone && !myDevice.isAudioOutput
+    }
+
     private fun startPositionTicker() {
         scope.launch {
             while (isActive) {
                 val controller = mediaController
-                if (controller != null && (controller.isPlaying || controller.playbackState == Player.STATE_BUFFERING)) {
+                if (isRemoteCompanionMode()) {
+                    val st = _state.value
+                    if (st.isPlaying && st.currentTrack != null) {
+                        val dur = st.durationMs.takeIf { it > 0L } ?: st.currentTrack.durationMs
+                        val nextPos = (st.positionMs + 250L).coerceAtMost(dur.coerceAtLeast(st.positionMs + 250L))
+                        _state.value = st.copy(
+                            positionMs = nextPos,
+                            durationMs = dur,
+                            activeLyricIndex = LrcParser.findActiveLineIndex(st.lyrics, nextPos)
+                        )
+                    }
+                } else if (controller != null && (controller.isPlaying || controller.playbackState == Player.STATE_BUFFERING)) {
                     val pos = controller.currentPosition.coerceAtLeast(0L)
                     val dur = controller.duration.takeIf { it > 0L } ?: _state.value.currentTrack?.durationMs ?: 0L
                     val lyricIdx = LrcParser.findActiveLineIndex(_state.value.lyrics, pos)
@@ -177,12 +195,29 @@ class PlayerController(
         if (tracks.isEmpty()) return
         scope.launch {
             val controller = mediaController ?: return@launch
-            val items = tracks.map { track -> buildMediaItem(track) }
+            val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
             tracks.forEach { trackMap[it.id] = it }
+
+            if (isRemoteCompanionMode()) {
+                val track = tracks[safeIndex]
+                controller.shuffleModeEnabled = shuffle
+                _state.value = _state.value.copy(
+                    queue = tracks,
+                    currentTrack = track,
+                    currentIndex = safeIndex,
+                    isPlaying = true,
+                    positionMs = 0L,
+                    durationMs = track.durationMs
+                )
+                loadLyricsForTrack(track.id)
+                pushStateOverride(controller, isPlaying = true, positionMs = 0L, queueIndex = safeIndex, track = track)
+                return@launch
+            }
+
+            val items = tracks.map { track -> buildMediaItem(track) }
             _state.value = _state.value.copy(queue = tracks)
 
             controller.shuffleModeEnabled = shuffle
-            val safeIndex = startIndex.coerceIn(0, items.lastIndex)
             controller.setMediaItems(items, safeIndex, 0L)
             controller.prepare()
             controller.play()
@@ -244,6 +279,13 @@ class PlayerController(
 
     fun togglePlayPause() {
         val controller = mediaController ?: return
+        if (isRemoteCompanionMode()) {
+            val st = _state.value
+            val nextPlaying = !st.isPlaying
+            _state.value = st.copy(isPlaying = nextPlaying)
+            pushStateOverride(controller, isPlaying = nextPlaying, positionMs = st.positionMs)
+            return
+        }
         if (controller.isPlaying) {
             controller.pause()
         } else {
@@ -255,11 +297,35 @@ class PlayerController(
     }
 
     fun skipNext() {
-        mediaController?.seekToNextMediaItem()
+        val controller = mediaController ?: return
+        if (isRemoteCompanionMode()) {
+            val st = _state.value
+            val nextIdx = (st.currentIndex + 1).takeIf { it in st.queue.indices } ?: return
+            val nextTrack = st.queue[nextIdx]
+            _state.value = st.copy(currentTrack = nextTrack, currentIndex = nextIdx, positionMs = 0L, durationMs = nextTrack.durationMs)
+            loadLyricsForTrack(nextTrack.id)
+            pushStateOverride(controller, isPlaying = st.isPlaying, positionMs = 0L, queueIndex = nextIdx, track = nextTrack)
+            return
+        }
+        controller.seekToNextMediaItem()
     }
 
     fun skipPrevious() {
         val controller = mediaController ?: return
+        if (isRemoteCompanionMode()) {
+            val st = _state.value
+            if (st.positionMs > 3000L) {
+                _state.value = st.copy(positionMs = 0L)
+                pushStateOverride(controller, isPlaying = st.isPlaying, positionMs = 0L)
+            } else {
+                val prevIdx = (st.currentIndex - 1).takeIf { it in st.queue.indices } ?: return
+                val prevTrack = st.queue[prevIdx]
+                _state.value = st.copy(currentTrack = prevTrack, currentIndex = prevIdx, positionMs = 0L, durationMs = prevTrack.durationMs)
+                loadLyricsForTrack(prevTrack.id)
+                pushStateOverride(controller, isPlaying = st.isPlaying, positionMs = 0L, queueIndex = prevIdx, track = prevTrack)
+            }
+            return
+        }
         if (controller.currentPosition > 3000L) {
             controller.seekTo(0L)
         } else {
@@ -270,12 +336,45 @@ class PlayerController(
     fun seekTo(positionMs: Long) {
         val controller = mediaController ?: return
         val clamped = positionMs.coerceAtLeast(0L)
+        if (isRemoteCompanionMode()) {
+            _state.value = _state.value.copy(
+                positionMs = clamped,
+                activeLyricIndex = LrcParser.findActiveLineIndex(_state.value.lyrics, clamped)
+            )
+            pushStateOverride(controller, isPlaying = _state.value.isPlaying, positionMs = clamped)
+            return
+        }
         controller.seekTo(clamped)
         _state.value = _state.value.copy(
             positionMs = clamped,
             activeLyricIndex = LrcParser.findActiveLineIndex(_state.value.lyrics, clamped)
         )
         broadcastSyncIfNeeded(controller)
+    }
+
+    private fun pushStateOverride(
+        controller: Player,
+        isPlaying: Boolean,
+        positionMs: Long,
+        queueIndex: Int = _state.value.currentIndex.coerceAtLeast(0),
+        track: TrackEntity? = _state.value.currentTrack
+    ) {
+        val tr = track ?: return
+        val repeatStr = when (controller.repeatMode) {
+            Player.REPEAT_MODE_ALL -> "all"
+            Player.REPEAT_MODE_ONE -> "one"
+            else -> "off"
+        }
+        syncClient.pushPlaybackState(
+            currentTrack = tr,
+            queue = _state.value.queue.ifEmpty { listOf(tr) },
+            queueIndex = queueIndex,
+            isPlaying = isPlaying,
+            positionSec = positionMs / 1000.0,
+            durationSec = (tr.durationMs / 1000.0),
+            shuffleEnabled = controller.shuffleModeEnabled,
+            repeatMode = repeatStr
+        )
     }
 
     fun toggleShuffle() {
@@ -378,7 +477,13 @@ class PlayerController(
                 val startIdx = queueTracks.indexOfFirst { it.id == remoteTrackId }.coerceAtLeast(0)
                 val items = queueTracks.map { buildMediaItem(it) }
                 queueTracks.forEach { trackMap[it.id] = it }
-                _state.value = _state.value.copy(queue = queueTracks, currentTrack = track, currentIndex = startIdx)
+                _state.value = _state.value.copy(
+                    queue = queueTracks,
+                    currentTrack = track,
+                    currentIndex = startIdx,
+                    durationMs = track.durationMs
+                )
+                loadLyricsForTrack(track.id)
                 controller.setMediaItems(items, startIdx, (remote.positionSec * 1000.0).toLong())
                 controller.prepare()
             } else {
