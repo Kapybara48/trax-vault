@@ -1,5 +1,6 @@
 package cz.kapyhub.traxvault.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -96,6 +97,14 @@ fun NowPlayingSheet(
     var activeTab by remember { mutableIntStateOf(0) } // 0=Artwork, 1=Lyrics, 2=Queue
     var isDraggingSlider by remember { mutableStateOf(false) }
     var dragPositionMs by remember { mutableStateOf(0f) }
+
+    BackHandler {
+        if (activeTab != 0) {
+            activeTab = 0
+        } else {
+            onDismiss()
+        }
+    }
 
     val duration = state.durationMs.coerceAtLeast(1L)
     val sliderValue = if (isDraggingSlider) dragPositionMs else state.positionMs.toFloat().coerceIn(0f, duration.toFloat())
@@ -414,7 +423,7 @@ private fun LyricsPanel(
                             label = "lyricBg"
                         )
                         val animatedScale by animateFloatAsState(
-                            targetValue = if (isActive) 1.05f else 0.97f,
+                            targetValue = if (isActive) 1.0f else 0.96f,
                             animationSpec = spring(
                                 dampingRatio = Spring.DampingRatioNoBouncy,
                                 stiffness = Spring.StiffnessMediumLow
