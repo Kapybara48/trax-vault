@@ -1,5 +1,6 @@
 package cz.kapyhub.traxvault.data.remote
 
+import cz.kapyhub.traxvault.data.local.TrackEntity
 import cz.kapyhub.traxvault.data.prefs.AppPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -11,14 +12,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -116,27 +115,49 @@ class SyncSseClient(
         try {
             val root = api.json.parseToJsonElement(rawJson).jsonObject
             val snapshotObj = (root["snapshot"] as? JsonObject) ?: root
+            val serverNowMs = snapshotObj["serverNowMs"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis()
 
-            val activeRoom = (snapshotObj["activeRoom"] as? JsonObject)?.let { parseRoom(it) }
-            val myDevices = (snapshotObj["myDevices"] as? JsonArray)?.mapNotNull {
+            val prev = _state.value
+
+            // Server sends top-level `devices`, `room`, `state`, `publicRooms`
+            val parsedDevices = (snapshotObj["devices"] as? JsonArray)?.mapNotNull {
                 (it as? JsonObject)?.let { d -> parseDevice(d) }
-            } ?: emptyList()
-            val publicRooms = (snapshotObj["publicRooms"] as? JsonArray)?.mapNotNull {
-                (it as? JsonObject)?.let { r -> parseRoom(r) }
-            } ?: emptyList()
+            } ?: (snapshotObj["myDevices"] as? JsonArray)?.mapNotNull {
+                (it as? JsonObject)?.let { d -> parseDevice(d) }
+            } ?: prev.myDevices
 
-            _state.value = _state.value.copy(
+            val parsedPlayback = (snapshotObj["state"] as? JsonObject)?.let {
+                parsePlaybackState(it, serverNowMs)
+            }
+
+            val roomObj = (snapshotObj["room"] as? JsonObject) ?: (snapshotObj["activeRoom"] as? JsonObject)
+            val parsedRoom = if (roomObj != null) {
+                parseRoom(roomObj, parsedDevices, parsedPlayback ?: prev.activeRoom?.state)
+            } else {
+                prev.activeRoom?.copy(
+                    devices = parsedDevices,
+                    state = parsedPlayback ?: prev.activeRoom.state
+                )
+            }
+
+            val parsedPublicRooms = (snapshotObj["publicRooms"] as? JsonArray)?.mapNotNull {
+                (it as? JsonObject)?.let { r -> parseRoom(r, emptyList(), null) }
+            } ?: prev.publicRooms
+
+            _state.value = prev.copy(
                 connected = true,
                 connecting = false,
-                activeRoom = activeRoom,
-                myDevices = myDevices,
-                publicRooms = publicRooms,
+                activeRoom = parsedRoom,
+                myDevices = parsedDevices,
+                publicRooms = parsedPublicRooms,
                 error = null
             )
 
-            val remotePlayback = activeRoom?.state
-            if (remotePlayback != null && remotePlayback.trackId != null) {
-                onRemoteStateReceived?.invoke(remotePlayback)
+            // Apply remote state if it came from another device (ignore our own echo!)
+            if (parsedPlayback != null && parsedPlayback.trackId != null) {
+                if (parsedPlayback.updatedByDeviceId != prefs.deviceId) {
+                    onRemoteStateReceived?.invoke(parsedPlayback)
+                }
             }
         } catch (_: Exception) {
             // Ignore malformed keepalive or non-snapshot frames
@@ -151,29 +172,61 @@ class SyncSseClient(
             username = obj["username"]?.jsonPrimitive?.contentOrNull ?: "",
             isAudioOutput = obj["isAudioOutput"]?.jsonPrimitive?.booleanOrNull ?: false,
             isStandalone = obj["isStandalone"]?.jsonPrimitive?.booleanOrNull ?: false,
-            isOnline = obj["isOnline"]?.jsonPrimitive?.booleanOrNull ?: true
+            isOnline = true
         )
     }
 
-    private fun parseRoom(obj: JsonObject): SyncRoomInfo {
-        val devices = (obj["devices"] as? JsonArray)?.mapNotNull {
-            (it as? JsonObject)?.let { d -> parseDevice(d) }
+    private fun parsePlaybackState(obj: JsonObject, serverNowMs: Long): SyncPlaybackState {
+        val currentTrackObj = obj["currentTrack"] as? JsonObject
+        val trackId = currentTrackObj?.get("id")?.jsonPrimitive?.intOrNull
+            ?: obj["trackId"]?.jsonPrimitive?.intOrNull
+
+        val queueIds = (obj["activeQueue"] as? JsonArray)?.mapNotNull { item ->
+            (item as? JsonObject)?.get("id")?.jsonPrimitive?.intOrNull
+        } ?: (obj["queueTrackIds"] as? JsonArray)?.mapNotNull {
+            it.jsonPrimitive.intOrNull
         } ?: emptyList()
 
-        val stateObj = obj["state"] as? JsonObject
-        val playbackState = stateObj?.let { s ->
-            val queueIds = (s["queueTrackIds"] as? JsonArray)?.mapNotNull {
-                it.jsonPrimitive.intOrNull
-            } ?: emptyList()
-            SyncPlaybackState(
-                trackId = s["trackId"]?.jsonPrimitive?.intOrNull,
-                isPlaying = s["isPlaying"]?.jsonPrimitive?.booleanOrNull ?: false,
-                positionSec = s["positionSec"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
-                updatedAtMs = s["updatedAtMs"]?.jsonPrimitive?.longOrNull ?: 0L,
-                queueTrackIds = queueIds,
-                queueIndex = s["queueIndex"]?.jsonPrimitive?.intOrNull ?: 0
-            )
+        val isPlaying = obj["isPlaying"]?.jsonPrimitive?.booleanOrNull ?: false
+        val rawPos = obj["positionSec"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+        val dur = obj["durationSec"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+        val updatedAtMs = obj["updatedAtServerMs"]?.jsonPrimitive?.longOrNull
+            ?: obj["updatedAtMs"]?.jsonPrimitive?.longOrNull
+            ?: serverNowMs
+
+        val effectivePos = if (isPlaying && serverNowMs > updatedAtMs) {
+            val elapsed = (serverNowMs - updatedAtMs) / 1000.0
+            val p = rawPos + elapsed
+            if (dur > 0.0) p.coerceAtMost(dur) else p
+        } else {
+            rawPos
         }
+
+        return SyncPlaybackState(
+            trackId = trackId,
+            isPlaying = isPlaying,
+            positionSec = effectivePos.coerceAtLeast(0.0),
+            durationSec = dur,
+            updatedAtMs = updatedAtMs,
+            updatedByDeviceId = obj["updatedByDeviceId"]?.jsonPrimitive?.contentOrNull,
+            queueTrackIds = queueIds,
+            queueIndex = obj["queueIndex"]?.jsonPrimitive?.intOrNull ?: 0,
+            shuffleEnabled = obj["shuffleEnabled"]?.jsonPrimitive?.booleanOrNull ?: false,
+            repeatMode = obj["repeatMode"]?.jsonPrimitive?.contentOrNull ?: "off"
+        )
+    }
+
+    private fun parseRoom(
+        obj: JsonObject,
+        fallbackDevices: List<SyncDevice>,
+        fallbackState: SyncPlaybackState?
+    ): SyncRoomInfo {
+        val devices = (obj["devices"] as? JsonArray)?.mapNotNull {
+            (it as? JsonObject)?.let { d -> parseDevice(d) }
+        } ?: fallbackDevices
+
+        val stateObj = obj["state"] as? JsonObject
+        val playbackState = stateObj?.let { parsePlaybackState(it, System.currentTimeMillis()) } ?: fallbackState
 
         return SyncRoomInfo(
             code = obj["code"]?.jsonPrimitive?.contentOrNull ?: "",
@@ -190,28 +243,63 @@ class SyncSseClient(
         )
     }
 
+    private fun trackToSyncJson(track: TrackEntity): JsonObject = buildJsonObject {
+        put("id", track.id)
+        put("album_id", track.albumId)
+        put("disc_number", track.discNumber)
+        put("track_number", track.trackNumber)
+        put("title", track.title)
+        put("artist", track.displayArtist)
+        put("duration_ms", track.durationMs)
+        put("format", track.format)
+        track.bitrateKbps?.let { put("bitrate_kbps", it) }
+        track.sampleRate?.let { put("sample_rate", it) }
+        track.bitsPerSample?.let { put("bits_per_sample", it) }
+        put("album_title", track.albumTitle)
+        put("album_artist", track.albumArtist)
+        track.albumCoverUrl?.let { put("album_cover_url", it) }
+        track.albumYear?.let { put("album_year", it) }
+    }
+
     fun pushPlaybackState(
-        trackId: Int?,
+        currentTrack: TrackEntity?,
+        queue: List<TrackEntity>,
+        queueIndex: Int,
         isPlaying: Boolean,
         positionSec: Double,
-        queueTrackIds: List<Int>,
-        queueIndex: Int
+        durationSec: Double,
+        shuffleEnabled: Boolean,
+        repeatMode: String
     ) {
-        if (!_state.value.connected) return
+        if (!_state.value.connected || currentTrack == null) return
         scope.launch {
             val payload = buildJsonObject {
                 put("action", "update_state")
                 put("deviceId", prefs.deviceId)
                 put("deviceName", prefs.deviceName)
+                put("activateLocalAudioIfNone", true)
                 put("state", buildJsonObject {
-                    if (trackId != null) put("trackId", trackId)
+                    put("currentTrack", trackToSyncJson(currentTrack))
+                    put("currentAlbum", buildJsonObject {
+                        put("id", currentTrack.albumId)
+                        put("title", currentTrack.albumTitle)
+                        put("artist", currentTrack.albumArtist.ifBlank { currentTrack.displayArtist })
+                        if (currentTrack.albumCoverUrl != null) {
+                            put("cover_url", currentTrack.albumCoverUrl)
+                        }
+                    })
+                    put("activeQueue", buildJsonArray {
+                        queue.take(100).forEach { add(trackToSyncJson(it)) }
+                    })
+                    put("queueIndex", queueIndex.coerceAtLeast(0))
                     put("isPlaying", isPlaying)
                     put("positionSec", positionSec)
-                    put("queueTrackIds", buildJsonArray { queueTrackIds.forEach { add(JsonPrimitive(it)) } })
-                    put("queueIndex", queueIndex)
+                    put("durationSec", durationSec)
+                    put("shuffleEnabled", shuffleEnabled)
+                    put("repeatMode", repeatMode)
                 })
             }
-            api.sendSyncAction(payload)
+            api.sendSyncAction(payload).onSuccess { handleEventPayload(it) }
         }
     }
 

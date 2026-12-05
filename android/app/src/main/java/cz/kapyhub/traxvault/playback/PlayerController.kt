@@ -338,21 +338,29 @@ class PlayerController(
         val myDevice = syncState.activeRoom.devices.find { it.deviceId == repository.prefs.deviceId }
         if (myDevice?.isStandalone == true) return
 
-        val trackId = controller.currentMediaItem?.mediaId?.toIntOrNull()
-        val queueIds = _state.value.queue.map { it.id }
+        val track = _state.value.currentTrack ?: return
+        val repeatStr = when (controller.repeatMode) {
+            Player.REPEAT_MODE_ALL -> "all"
+            Player.REPEAT_MODE_ONE -> "one"
+            else -> "off"
+        }
+        val durSec = (controller.duration.takeIf { it > 0L } ?: track.durationMs) / 1000.0
         syncClient.pushPlaybackState(
-            trackId = trackId,
+            currentTrack = track,
+            queue = _state.value.queue.ifEmpty { listOf(track) },
+            queueIndex = controller.currentMediaItemIndex.coerceAtLeast(0),
             isPlaying = controller.isPlaying,
-            positionSec = controller.currentPosition / 1000.0,
-            queueTrackIds = queueIds,
-            queueIndex = controller.currentMediaItemIndex.coerceAtLeast(0)
+            positionSec = controller.currentPosition.coerceAtLeast(0L) / 1000.0,
+            durationSec = durSec,
+            shuffleEnabled = controller.shuffleModeEnabled,
+            repeatMode = repeatStr
         )
     }
 
     private suspend fun applyRemoteSyncState(remote: SyncPlaybackState) {
         val syncState = syncClient.state.value
         val myDevice = syncState.activeRoom?.devices?.find { it.deviceId == repository.prefs.deviceId }
-        if (myDevice == null || myDevice.isStandalone || !myDevice.isAudioOutput) return
+        if (myDevice == null || myDevice.isStandalone) return
 
         val controller = mediaController ?: return
         val remoteTrackId = remote.trackId ?: return
@@ -370,7 +378,7 @@ class PlayerController(
                 val startIdx = queueTracks.indexOfFirst { it.id == remoteTrackId }.coerceAtLeast(0)
                 val items = queueTracks.map { buildMediaItem(it) }
                 queueTracks.forEach { trackMap[it.id] = it }
-                _state.value = _state.value.copy(queue = queueTracks)
+                _state.value = _state.value.copy(queue = queueTracks, currentTrack = track, currentIndex = startIdx)
                 controller.setMediaItems(items, startIdx, (remote.positionSec * 1000.0).toLong())
                 controller.prepare()
             } else {
@@ -379,10 +387,19 @@ class PlayerController(
                     controller.seekTo(targetMs)
                 }
             }
-            if (remote.isPlaying && !controller.isPlaying) {
-                controller.play()
-            } else if (!remote.isPlaying && controller.isPlaying) {
-                controller.pause()
+            if (myDevice.isAudioOutput) {
+                if (remote.isPlaying && !controller.isPlaying) {
+                    controller.play()
+                } else if (!remote.isPlaying && controller.isPlaying) {
+                    controller.pause()
+                }
+            } else {
+                // Remote controller mode: mirror track/position in UI without playing local audio
+                if (controller.isPlaying) controller.pause()
+                _state.value = _state.value.copy(
+                    isPlaying = remote.isPlaying,
+                    positionMs = (remote.positionSec * 1000.0).toLong()
+                )
             }
         } finally {
             delay(400)

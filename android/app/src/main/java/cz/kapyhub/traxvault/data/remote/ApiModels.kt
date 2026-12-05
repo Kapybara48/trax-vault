@@ -116,9 +116,13 @@ data class SyncPlaybackState(
     val trackId: Int? = null,
     val isPlaying: Boolean = false,
     val positionSec: Double = 0.0,
+    val durationSec: Double = 0.0,
     val updatedAtMs: Long = 0L,
+    val updatedByDeviceId: String? = null,
     val queueTrackIds: List<Int> = emptyList(),
-    val queueIndex: Int = 0
+    val queueIndex: Int = 0,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: String = "off"
 )
 
 @Serializable
