@@ -19,7 +19,7 @@ function isPathWithin(targetPath: string, rootPath: string): boolean {
 	return !relative.startsWith('..') && !path.isAbsolute(relative);
 }
 
-export const GET: RequestHandler = async ({ url }) => {
+export const GET: RequestHandler = async ({ url, request }) => {
 	const filePath = url.searchParams.get('path');
 	if (!filePath) {
 		return new Response('File path required', { status: 400 });
@@ -83,12 +83,24 @@ export const GET: RequestHandler = async ({ url }) => {
 			return new Response('Image file exceeds 25MB limit', { status: 413 });
 		}
 
+		const etag = `"${stat.mtimeMs}-${stat.size}"`;
+		if (request.headers.get('if-none-match') === etag) {
+			return new Response(null, {
+				status: 304,
+				headers: {
+					ETag: etag,
+					'Cache-Control': 'public, max-age=0, must-revalidate'
+				}
+			});
+		}
+
 		const buffer = fs.readFileSync(canonicalTarget);
 		return new Response(buffer, {
 			headers: {
 				'Content-Type': contentType,
 				'Content-Length': stat.size.toString(),
-				'Cache-Control': 'public, max-age=86400',
+				ETag: etag,
+				'Cache-Control': 'public, max-age=0, must-revalidate',
 				'X-Content-Type-Options': 'nosniff'
 			}
 		});

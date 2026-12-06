@@ -1707,21 +1707,26 @@ export async function saveUploadedCoverImage(
 				return { success: false, error: permErr, isPermissionDenied: true };
 			}
 
-			const standardJpg = path.join(targetFolder, 'cover.jpg');
+			const ext = isPng ? '.png' : (options.mimeType === 'image/webp' ? '.webp' : '.jpg');
+			const standardFile = path.join(targetFolder, `cover${ext}`);
 			try {
-				fs.writeFileSync(standardJpg, buffer);
-				savedCoverPath = standardJpg;
-				if (isPng) {
-					try {
-						fs.writeFileSync(path.join(targetFolder, 'cover.png'), buffer);
-					} catch {}
+				// Remove older cover variants so no stale file shadows the newly uploaded cover
+				for (const oldName of ['cover.jpg', 'cover.jpeg', 'cover.png', 'cover.webp', 'folder.jpg', 'folder.png', 'front.jpg', 'front.png']) {
+					const oldPath = path.join(targetFolder, oldName);
+					if (oldPath !== standardFile && fs.existsSync(oldPath)) {
+						try {
+							fs.unlinkSync(oldPath);
+						} catch {}
+					}
 				}
+				fs.writeFileSync(standardFile, buffer);
+				savedCoverPath = standardFile;
 			} catch (wErr: any) {
-				const permErr = formatPermissionError(standardJpg, wErr);
+				const permErr = formatPermissionError(standardFile, wErr);
 				return { success: false, error: permErr, isPermissionDenied: isPermissionError(wErr) };
 			}
 
-			coverUrl = `/api/library/cover?path=${encodeURIComponent(savedCoverPath)}`;
+			coverUrl = `/api/library/cover?path=${encodeURIComponent(savedCoverPath)}&v=${Date.now()}`;
 		} else {
 			// Save in data/covers/
 			const dataDir = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.resolve('./data');
@@ -1740,7 +1745,7 @@ export async function saveUploadedCoverImage(
 				return { success: false, error: wErr.message || 'Failed writing cover to storage' };
 			}
 
-			coverUrl = `/api/library/cover?path=${encodeURIComponent(savedCoverPath)}`;
+			coverUrl = `/api/library/cover?path=${encodeURIComponent(savedCoverPath)}&v=${Date.now()}`;
 		}
 
 		// Update database if albumId was provided

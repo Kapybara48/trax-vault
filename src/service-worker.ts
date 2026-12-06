@@ -10,6 +10,7 @@ const ASSETS = [
 	...assets,
 	...prerendered
 ];
+const ASSET_SET = new Set(ASSETS);
 
 const PRECACHE_ROUTES = ['/player', '/'];
 
@@ -19,10 +20,10 @@ self.addEventListener('install', (event: any) => {
 			.open(CACHE_NAME)
 			.then(async (cache) => {
 				await cache.addAll(ASSETS);
-				// Pre-cache application shell routes
+				// Pre-cache application shell routes for offline fallback
 				for (const route of PRECACHE_ROUTES) {
 					try {
-						const res = await fetch(route);
+						const res = await fetch(route, { cache: 'no-store' });
 						if (res && res.status === 200) {
 							await cache.put(route, res);
 						}
@@ -49,49 +50,45 @@ self.addEventListener('activate', (event: any) => {
 self.addEventListener('fetch', (event: any) => {
 	const url = new URL(event.request.url);
 
-	// Bypass caching for audio streams and non-GET requests (IndexedDB handles offline audio blobs)
+	// Only handle same-origin GET requests
 	if (event.request.method !== 'GET') return;
+	if (url.origin !== self.location.origin) return;
+
+	// Bypass caching for audio streams, Subsonic REST, and SSE streams
 	if (url.pathname.includes('/api/tracks/') && url.pathname.includes('/audio')) return;
 	if (url.pathname.startsWith('/rest/')) return;
-	if (url.pathname.startsWith('/api/sync/events')) return;
+	if (url.pathname.startsWith('/api/sync/stream') || url.pathname.startsWith('/api/sync/events')) return;
+
+	const isImmutableAsset = url.pathname.includes('/_app/immutable/');
+	const isStaticAsset = ASSET_SET.has(url.pathname);
 
 	event.respondWith(
 		(async () => {
 			const cache = await caches.open(CACHE_NAME);
 
-			// 1. Try matching pre-cached static assets (JS bundles, CSS, icons)
-			const cachedResponse = await cache.match(event.request);
-			if (cachedResponse) {
-				// For immutable build chunks, return immediately without network overhead
-				if (url.pathname.includes('/_app/immutable/')) {
-					return cachedResponse;
+			// 1. Cache-first ONLY for immutable build chunks and static assets (JS/CSS/icons)
+			if (isImmutableAsset || isStaticAsset) {
+				const cachedAsset = await cache.match(event.request);
+				if (cachedAsset) {
+					return cachedAsset;
 				}
-				// For other assets, revalidate in background when online
-				fetch(event.request)
-					.then((networkResponse) => {
-						if (networkResponse && networkResponse.status === 200) {
-							cache.put(event.request, networkResponse.clone());
-						}
-					})
-					.catch(() => {});
-				return cachedResponse;
 			}
 
-			// 2. Network-first for dynamic navigation and API calls
+			// 2. Network-first for ALL dynamic routes, /__data.json, and /api/ endpoints
+			// Ensures newly added songs, playlists, and updated covers ALWAYS show immediately!
 			try {
 				const response = await fetch(event.request);
 				if (response.status === 200) {
-					// Cache player page and navigation responses for offline opening
 					if (event.request.mode === 'navigate' || url.pathname === '/player' || url.pathname === '/') {
 						cache.put('/player', response.clone());
 						cache.put(event.request, response.clone());
-					}
-					// Cache SvelteKit data endpoints
-					if (url.pathname.endsWith('/__data.json')) {
+					} else if (url.pathname.endsWith('/__data.json')) {
 						cache.put(event.request, response.clone());
 						if (url.pathname.includes('/player')) {
 							cache.put('/player/__data.json', response.clone());
 						}
+					} else if (isImmutableAsset || isStaticAsset) {
+						cache.put(event.request, response.clone());
 					}
 				}
 				return response;
@@ -104,7 +101,6 @@ self.addEventListener('fetch', (event: any) => {
 					if (cachedData) {
 						return cachedData;
 					}
-					// Provide synthetic SvelteKit data response so client routing never crashes offline
 					return new Response(
 						JSON.stringify({
 							type: 'data',
@@ -142,6 +138,11 @@ self.addEventListener('fetch', (event: any) => {
 						return offlinePlayer;
 					}
 				}
+
+				// 5. Fallback for any other cached asset
+				const fallback = await cache.match(event.request);
+				if (fallback) return fallback;
+
 				throw err;
 			}
 		})()

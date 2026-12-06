@@ -419,6 +419,7 @@
 						const target = e.currentTarget as HTMLInputElement;
 						if (target.files && target.files[0]) {
 							handleAlbumCoverUpload(target.files[0]);
+							target.value = '';
 						}
 					}}
 					class="absolute inset-0 opacity-0 cursor-pointer"
@@ -841,7 +842,7 @@
 						<label class="block text-xs font-semibold text-neutral-300 mb-1">Cover Image</label>
 						<div class="flex items-center gap-2">
 							<input
-								type="url"
+								type="text"
 								bind:value={editCoverUrl}
 								placeholder="https://... or upload file"
 								class="flex-1 rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
@@ -856,6 +857,7 @@
 										const target = e.currentTarget as HTMLInputElement;
 										if (target.files && target.files[0]) {
 											handleAlbumCoverUpload(target.files[0]);
+											target.value = '';
 										}
 									}}
 									class="hidden"

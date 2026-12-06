@@ -26,7 +26,7 @@ const COVER_FILENAMES = [
 	'front.png'
 ];
 
-export const GET: RequestHandler = async ({ params }) => {
+export const GET: RequestHandler = async ({ params, request }) => {
 	const albumId = parseInt(params.id, 10);
 	if (isNaN(albumId)) {
 		return new Response('Invalid album ID', { status: 400 });
@@ -89,13 +89,25 @@ export const GET: RequestHandler = async ({ params }) => {
 		const ext = path.extname(foundPath).toLowerCase();
 		const contentType = IMAGE_MIME_MAP[ext] || 'image/jpeg';
 		const stat = fs.statSync(foundPath);
+		const etag = `"${stat.mtimeMs}-${stat.size}"`;
+		if (request.headers.get('if-none-match') === etag) {
+			return new Response(null, {
+				status: 304,
+				headers: {
+					ETag: etag,
+					'Cache-Control': 'public, max-age=0, must-revalidate'
+				}
+			});
+		}
+
 		const buffer = fs.readFileSync(foundPath);
 
 		return new Response(buffer, {
 			headers: {
 				'Content-Type': contentType,
 				'Content-Length': stat.size.toString(),
-				'Cache-Control': 'public, max-age=86400',
+				ETag: etag,
+				'Cache-Control': 'public, max-age=0, must-revalidate',
 				'X-Content-Type-Options': 'nosniff'
 			}
 		});

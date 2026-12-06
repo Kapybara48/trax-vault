@@ -79,7 +79,7 @@ export async function handle({
 		}
 		const response = await resolve(event);
 		if (path === '/player' && response.status === 200) {
-			response.headers.set('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+			response.headers.set('Cache-Control', 'no-cache');
 		}
 		return response;
 	}
@@ -112,7 +112,7 @@ export async function handle({
 		}
 		const response = await resolve(event);
 		if (path === '/player' && response.status === 200) {
-			response.headers.set('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+			response.headers.set('Cache-Control', 'no-cache');
 		}
 		return response;
 	}
