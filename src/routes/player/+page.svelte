@@ -62,10 +62,16 @@
 
 	let { data }: { data: PageData } = $props();
 
-	// Local data collections
+	// Local data collections (kept reactively synced when SvelteKit reloads page data)
 	let albums = $state<PlayerAlbum[]>([...data.albums]);
 	let playlists = $state<PlayerPlaylist[]>([...data.playlists]);
 	let artists = $state<PlayerArtist[]>([...(data.artists || [])]);
+
+	$effect(() => {
+		albums = [...data.albums];
+		playlists = [...data.playlists];
+		artists = [...(data.artists || [])];
+	});
 
 	// Downloads Manager Modal State
 	let showDownloadsManager = $state(false);
