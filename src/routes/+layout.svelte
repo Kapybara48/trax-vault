@@ -28,7 +28,10 @@
 		if (isPlayerPage) return;
 
 		const target = e.target as HTMLElement | null;
+		const isRangeSlider = target?.tagName === 'INPUT' && (target as HTMLInputElement).type === 'range';
+
 		if (
+			!isRangeSlider &&
 			target &&
 			(target.tagName === 'INPUT' ||
 				target.tagName === 'TEXTAREA' ||

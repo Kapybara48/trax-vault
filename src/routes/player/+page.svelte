@@ -1158,6 +1158,18 @@
 	// Global Keyboard Shortcuts
 	function handleKeyDown(e: KeyboardEvent) {
 		const target = e.target as HTMLElement | null;
+		const isRangeSlider = target?.tagName === 'INPUT' && (target as HTMLInputElement).type === 'range';
+
+		if (isRangeSlider) {
+			// Allow Space to toggle play/pause while keeping Arrow keys bound to the focused volume/seek slider
+			if (e.code === 'Space' || e.key === ' ') {
+				e.preventDefault();
+				e.stopPropagation();
+				player.togglePlay();
+			}
+			return;
+		}
+
 		if (
 			target &&
 			(target.tagName === 'INPUT' ||
