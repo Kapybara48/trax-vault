@@ -78,7 +78,7 @@ export async function handle({
 			throw redirect(303, '/');
 		}
 		const response = await resolve(event);
-		if (path.endsWith('/__data.json')) {
+		if (event.isDataRequest || path.endsWith('/__data.json')) {
 			response.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
 		} else if (path === '/player' && response.status === 200) {
 			response.headers.set('Cache-Control', 'no-cache');
@@ -113,7 +113,7 @@ export async function handle({
 			throw redirect(303, '/');
 		}
 		const response = await resolve(event);
-		if (path.endsWith('/__data.json')) {
+		if (event.isDataRequest || path.endsWith('/__data.json')) {
 			response.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
 		} else if (path === '/player' && response.status === 200) {
 			response.headers.set('Cache-Control', 'no-cache');

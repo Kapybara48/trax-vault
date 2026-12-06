@@ -97,6 +97,7 @@
 
 				<a
 					href="/player"
+					data-sveltekit-preload-data="off"
 					class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-medium transition {currentPath.startsWith('/player') ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shadow-sm' : 'text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200'}"
 				>
 					<Disc3 class="h-4 w-4 text-emerald-400" />
@@ -190,6 +191,7 @@
 
 		<a
 			href="/player"
+			data-sveltekit-preload-data="off"
 			class="flex flex-col items-center gap-0.5 py-1 text-[9px] xs:text-[10px] font-medium transition {currentPath.startsWith('/player') ? 'text-emerald-400 font-semibold' : 'text-neutral-400 hover:text-neutral-200'}"
 		>
 			<Disc3 class="h-4 w-4 {currentPath.startsWith('/player') ? 'text-emerald-400 animate-spin-slow' : ''}" />

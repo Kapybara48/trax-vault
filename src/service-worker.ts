@@ -77,7 +77,10 @@ self.addEventListener('fetch', (event: any) => {
 			// 2. Network-first for ALL dynamic routes, /__data.json, and /api/ endpoints
 			// Ensures newly added songs, playlists, and updated covers ALWAYS show immediately!
 			try {
-				const response = await fetch(event.request);
+				const isDynamicData = url.pathname.endsWith('/__data.json') || event.request.mode === 'navigate';
+				const response = isDynamicData
+					? await fetch(event.request, { cache: 'no-store' })
+					: await fetch(event.request);
 				if (response.status === 200) {
 					if (event.request.mode === 'navigate' || url.pathname === '/player' || url.pathname === '/') {
 						cache.put('/player', response.clone());
