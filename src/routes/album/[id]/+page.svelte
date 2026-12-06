@@ -34,6 +34,7 @@
 	import BatchLyricsModal from '$lib/components/BatchLyricsModal.svelte';
 	import UploadTracksModal from '$lib/components/UploadTracksModal.svelte';
 	import MergeAlbumsModal from '$lib/components/MergeAlbumsModal.svelte';
+	import CoverCropModal from '$lib/components/CoverCropModal.svelte';
 	import type { LrcLibCandidate } from '$lib/types/index.js';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { confirmAction } from '$lib/services/dialog.svelte.js';
@@ -280,6 +281,7 @@
 
 	let albumCoverFileInputRef = $state<HTMLInputElement | null>(null);
 	let isUploadingAlbumCover = $state(false);
+	let pendingCoverFile = $state<File | null>(null);
 
 	async function handleAlbumCoverUpload(file: File) {
 		if (!file) return;
@@ -418,7 +420,7 @@
 					onchange={(e) => {
 						const target = e.currentTarget as HTMLInputElement;
 						if (target.files && target.files[0]) {
-							handleAlbumCoverUpload(target.files[0]);
+							pendingCoverFile = target.files[0];
 							target.value = '';
 						}
 					}}
@@ -856,7 +858,7 @@
 									onchange={(e) => {
 										const target = e.currentTarget as HTMLInputElement;
 										if (target.files && target.files[0]) {
-											handleAlbumCoverUpload(target.files[0]);
+											pendingCoverFile = target.files[0];
 											target.value = '';
 										}
 									}}
@@ -1221,5 +1223,14 @@
 	allAlbums={data.allAlbums || []}
 	onmerged={(newAlbumId) => {
 		goto(`/album/${newAlbumId}`, { invalidateAll: true });
+	}}
+/>
+
+<CoverCropModal
+	file={pendingCoverFile}
+	onCancel={() => (pendingCoverFile = null)}
+	onConfirm={(croppedFile) => {
+		pendingCoverFile = null;
+		handleAlbumCoverUpload(croppedFile);
 	}}
 />
