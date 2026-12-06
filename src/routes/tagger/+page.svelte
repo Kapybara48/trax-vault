@@ -13,6 +13,7 @@
 		ScannedFolderItem
 	} from '$lib/types/index.js';
 	import { formatDuration, extractMusicBrainzId } from '$lib/utils.js';
+	import CoverCropModal from '$lib/components/CoverCropModal.svelte';
 	import {
 		Tag,
 		Sparkles,
@@ -729,6 +730,8 @@
 
 		isManualEditorOpen = true;
 	}
+
+	let pendingCoverFile = $state<File | null>(null);
 
 	async function handleManualCoverUpload(file: File) {
 		if (!file) return;
@@ -3163,7 +3166,8 @@
 									onchange={(e) => {
 										const target = e.currentTarget as HTMLInputElement;
 										if (target.files && target.files[0]) {
-											handleManualCoverUpload(target.files[0]);
+											pendingCoverFile = target.files[0];
+											target.value = '';
 										}
 									}}
 									class="absolute inset-0 opacity-0 cursor-pointer"
@@ -3548,3 +3552,12 @@
 		</div>
 	{/if}
 </div>
+
+<CoverCropModal
+	file={pendingCoverFile}
+	onCancel={() => (pendingCoverFile = null)}
+	onConfirm={(croppedFile) => {
+		pendingCoverFile = null;
+		handleManualCoverUpload(croppedFile);
+	}}
+/>

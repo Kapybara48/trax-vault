@@ -33,6 +33,7 @@
 		RefreshCw,
 		Image as ImageIcon
 	} from '@lucide/svelte';
+	import CoverCropModal from '$lib/components/CoverCropModal.svelte';
 	import { goto } from '$app/navigation';
 	import CustomToggle from '$lib/components/CustomToggle.svelte';
 
@@ -85,6 +86,7 @@
 	let showPasteArea = $state(false);
 	let isUploadingCover = $state(false);
 	let coverUploadError = $state<string | null>(null);
+	let pendingCoverFile = $state<File | null>(null);
 
 	async function handleCoverUpload(file: File) {
 		if (!file) return;
@@ -721,7 +723,7 @@
 					<label class="block text-xs font-semibold text-neutral-300 mb-1">Cover Artwork</label>
 					<div class="flex items-center gap-2">
 						<input
-							type="url"
+							type="text"
 							bind:value={manualCoverUrl}
 							placeholder="https://... or upload file"
 							class="flex-1 rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
@@ -740,7 +742,8 @@
 								onchange={(e) => {
 									const target = e.currentTarget as HTMLInputElement;
 									if (target.files && target.files[0]) {
-										handleCoverUpload(target.files[0]);
+										pendingCoverFile = target.files[0];
+										target.value = '';
 									}
 								}}
 								class="hidden"
@@ -897,3 +900,12 @@
 		</div>
 	{/if}
 </div>
+
+<CoverCropModal
+	file={pendingCoverFile}
+	onCancel={() => (pendingCoverFile = null)}
+	onConfirm={(croppedFile) => {
+		pendingCoverFile = null;
+		handleCoverUpload(croppedFile);
+	}}
+/>
