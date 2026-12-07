@@ -30,7 +30,8 @@ export interface SyncDeviceInfo {
 	username: string;
 	isAudioOutput: boolean;
 	isStandalone: boolean;
-	standaloneTrackTitle: string | null;
+	volume?: number;
+	standaloneTrackTitle?: string | null;
 	standaloneTrackArtist: string | null;
 	standaloneIsPlaying: boolean;
 	connectedAtMs: number;
@@ -561,6 +562,25 @@ class GlobalPlayer {
 				}
 			} catch (err) {
 				console.warn('[Sync] Failed to parse devices_updated event:', err);
+			}
+		});
+
+		es.addEventListener('device_volume', (ev: MessageEvent) => {
+			try {
+				const data = JSON.parse(ev.data);
+				if (data.room) this.activeRoom = data.room;
+				if (Array.isArray(data.devices)) {
+					this.connectedDevices = data.devices;
+				}
+				if (
+					data.targetDeviceId === this.deviceId &&
+					data.updatedByDeviceId !== this.deviceId &&
+					typeof data.volume === 'number'
+				) {
+					this.setVolume(data.volume, true);
+				}
+			} catch (err) {
+				console.warn('[Sync] Failed to parse device_volume event:', err);
 			}
 		});
 
@@ -1623,7 +1643,38 @@ class GlobalPlayer {
 		return Math.min(1, Math.max(0, Math.pow(this.volume, 2.2)));
 	}
 
-	setVolume(val: number) {
+	private volumeSyncTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+	setRemoteDeviceVolume(targetDeviceId: string, val: number) {
+		const clamped = Math.max(0, Math.min(1, val));
+		if (targetDeviceId === this.deviceId) {
+			this.setVolume(clamped);
+			return;
+		}
+		// Optimistically update slider in connectedDevices
+		this.connectedDevices = this.connectedDevices.map((d) =>
+			d.deviceId === targetDeviceId ? { ...d, volume: clamped } : d
+		);
+
+		const existing = this.volumeSyncTimers.get(targetDeviceId);
+		if (existing) clearTimeout(existing);
+		const timer = setTimeout(() => {
+			this.volumeSyncTimers.delete(targetDeviceId);
+			fetch('/api/sync', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					action: 'set_device_volume',
+					deviceId: this.deviceId,
+					targetDeviceId,
+					volume: clamped
+				})
+			}).catch(() => {});
+		}, 90);
+		this.volumeSyncTimers.set(targetDeviceId, timer);
+	}
+
+	setVolume(val: number, fromRemote = false) {
 		const clamped = Math.max(0, Math.min(1, val));
 		this.volume = clamped;
 		if (this.isMuted && clamped > 0) {
@@ -1635,6 +1686,29 @@ class GlobalPlayer {
 		try {
 			localStorage.setItem('traxvault_player_volume', clamped.toString());
 		} catch {}
+
+		// Update own volume in connectedDevices & sync to server (debounced) so remote devices see it
+		if (!fromRemote && this.syncConnected) {
+			this.connectedDevices = this.connectedDevices.map((d) =>
+				d.deviceId === this.deviceId ? { ...d, volume: clamped } : d
+			);
+			const existing = this.volumeSyncTimers.get(this.deviceId);
+			if (existing) clearTimeout(existing);
+			const timer = setTimeout(() => {
+				this.volumeSyncTimers.delete(this.deviceId);
+				fetch('/api/sync', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						action: 'set_device_volume',
+						deviceId: this.deviceId,
+						targetDeviceId: this.deviceId,
+						volume: clamped
+					})
+				}).catch(() => {});
+			}, 150);
+			this.volumeSyncTimers.set(this.deviceId, timer);
+		}
 	}
 
 	toggleMute() {

@@ -30,6 +30,7 @@ export interface SyncDeviceInfo {
 	username: string;
 	isAudioOutput: boolean;
 	isStandalone: boolean;
+	volume: number;
 	standaloneTrackTitle: string | null;
 	standaloneTrackArtist: string | null;
 	standaloneIsPlaying: boolean;
@@ -76,6 +77,7 @@ interface SyncRoom {
 	devices: Map<string, SyncDeviceInfo>;
 	deviceAudioPrefs: Map<string, boolean>;
 	deviceStandalonePrefs: Map<string, boolean>;
+	deviceVolumes: Map<string, number>;
 	deviceLastStates: Map<string, SyncPlaybackState>;
 	connections: Map<string, SseConnection>;
 }
@@ -159,6 +161,7 @@ export function getOrCreatePersonalRoom(userId: number, username: string): SyncR
 			devices: new Map(),
 			deviceAudioPrefs: new Map(),
 			deviceStandalonePrefs: new Map(),
+			deviceVolumes: new Map(),
 			deviceLastStates: new Map(),
 			connections: new Map()
 		};
@@ -344,6 +347,7 @@ function ensureDeviceInRoom(
 			username,
 			isAudioOutput,
 			isStandalone,
+			volume: room.deviceVolumes.get(deviceId) ?? 1,
 			standaloneTrackTitle: lastDevState?.currentTrack?.title ?? null,
 			standaloneTrackArtist:
 				lastDevState?.currentTrack?.artist ?? lastDevState?.currentAlbum?.artist ?? null,
@@ -687,6 +691,74 @@ export function updateRoomPlaybackState(params: {
 		room: serializeRoomSummary(room),
 		state: room.state,
 		devices: serializeDevices(room)
+	};
+}
+
+export function setDeviceVolume(params: {
+	deviceId: string;
+	targetDeviceId?: string;
+	userId: number;
+	username: string;
+	volume: number;
+}): {
+	ok: boolean;
+	error?: string;
+	room: SyncRoomSummary;
+	devices: SyncDeviceInfo[];
+	targetDeviceId: string;
+	volume: number;
+} {
+	const { deviceId, targetDeviceId, userId, username, volume } = params;
+	const room = getActiveRoomForDevice(deviceId, userId, username);
+	const resolvedTargetId = (targetDeviceId || deviceId).trim();
+	const clamped = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 1));
+
+	const targetDev = room.devices.get(resolvedTargetId);
+	if (!targetDev) {
+		return {
+			ok: false,
+			error: 'Target device not found in active room',
+			room: serializeRoomSummary(room),
+			devices: serializeDevices(room),
+			targetDeviceId: resolvedTargetId,
+			volume: clamped
+		};
+	}
+
+	// Only allow adjusting volume on devices belonging to the same user account
+	if (targetDev.userId !== userId) {
+		return {
+			ok: false,
+			error: 'You can only adjust volume on your own devices',
+			room: serializeRoomSummary(room),
+			devices: serializeDevices(room),
+			targetDeviceId: resolvedTargetId,
+			volume: targetDev.volume
+		};
+	}
+
+	targetDev.volume = clamped;
+	targetDev.lastSeenMs = Date.now();
+	room.deviceVolumes.set(resolvedTargetId, clamped);
+	room.lastActivityMs = Date.now();
+
+	const serializedDevices = serializeDevices(room);
+	const summary = serializeRoomSummary(room);
+
+	broadcastToRoom(room, 'device_volume', {
+		room: summary,
+		devices: serializedDevices,
+		targetDeviceId: resolvedTargetId,
+		volume: clamped,
+		updatedByDeviceId: deviceId
+	});
+
+	return {
+		ok: true,
+		room: summary,
+		devices: serializedDevices,
+		targetDeviceId: resolvedTargetId,
+		volume: clamped
 	};
 }
 
@@ -1058,6 +1130,7 @@ export function createSharedRoom(params: {
 		devices: new Map(),
 		deviceAudioPrefs: new Map(),
 		deviceStandalonePrefs: new Map(),
+		deviceVolumes: new Map(),
 		deviceLastStates: new Map(),
 		connections: new Map()
 	};

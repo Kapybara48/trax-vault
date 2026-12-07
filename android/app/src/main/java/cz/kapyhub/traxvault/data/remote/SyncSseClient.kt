@@ -50,6 +50,8 @@ class SyncSseClient(
     val state: StateFlow<SyncUiState> = _state.asStateFlow()
 
     var onRemoteStateReceived: ((SyncPlaybackState) -> Unit)? = null
+    var onRemoteVolumeChanged: ((Float) -> Unit)? = null
+    var onConnectedReportVolume: (() -> Float)? = null
 
     fun connect() {
         if (!prefs.isConfigured()) return
@@ -82,11 +84,14 @@ class SyncSseClient(
         eventSource = factory.newEventSource(request, object : EventSourceListener() {
             override fun onOpen(eventSource: EventSource, response: Response) {
                 _state.value = _state.value.copy(connected = true, connecting = false, error = null)
+                onConnectedReportVolume?.invoke()?.let { vol ->
+                    setDeviceVolume(prefs.deviceId, vol, applyLocally = false)
+                }
             }
 
             override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
                 if (data.isBlank() || data == "ping" || type == "ping") return
-                handleEventPayload(data)
+                handleEventPayload(data, type)
             }
 
             override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
@@ -111,7 +116,7 @@ class SyncSseClient(
         })
     }
 
-    private fun handleEventPayload(rawJson: String) {
+    private fun handleEventPayload(rawJson: String, eventType: String? = null) {
         try {
             val root = api.json.parseToJsonElement(rawJson).jsonObject
             val snapshotObj = (root["snapshot"] as? JsonObject) ?: root
@@ -153,6 +158,16 @@ class SyncSseClient(
                 error = null
             )
 
+            // Apply remote volume change if targeting this phone from another device
+            if (eventType == "device_volume") {
+                val targetId = snapshotObj["targetDeviceId"]?.jsonPrimitive?.contentOrNull
+                val updatedBy = snapshotObj["updatedByDeviceId"]?.jsonPrimitive?.contentOrNull
+                val vol = snapshotObj["volume"]?.jsonPrimitive?.doubleOrNull?.toFloat()
+                if (targetId == prefs.deviceId && updatedBy != prefs.deviceId && vol != null) {
+                    onRemoteVolumeChanged?.invoke(vol.coerceIn(0f, 1f))
+                }
+            }
+
             // Apply remote state if it came from another device (ignore our own echo!)
             if (parsedPlayback != null && parsedPlayback.trackId != null) {
                 if (parsedPlayback.updatedByDeviceId != prefs.deviceId) {
@@ -172,6 +187,7 @@ class SyncSseClient(
             username = obj["username"]?.jsonPrimitive?.contentOrNull ?: "",
             isAudioOutput = obj["isAudioOutput"]?.jsonPrimitive?.booleanOrNull ?: false,
             isStandalone = obj["isStandalone"]?.jsonPrimitive?.booleanOrNull ?: false,
+            volume = obj["volume"]?.jsonPrimitive?.doubleOrNull?.toFloat()?.coerceIn(0f, 1f) ?: 1f,
             isOnline = true
         )
     }
@@ -331,6 +347,35 @@ class SyncSseClient(
             put("deviceId", prefs.deviceId)
         }
         return api.sendSyncAction(payload).onSuccess { handleEventPayload(it) }.map { Unit }
+    }
+
+    fun setDeviceVolume(targetDeviceId: String, volume: Float, applyLocally: Boolean = true) {
+        val clamped = volume.coerceIn(0f, 1f)
+        if (applyLocally && targetDeviceId == prefs.deviceId) {
+            onRemoteVolumeChanged?.invoke(clamped)
+        }
+        // Optimistically update local state so sliders feel instantaneous
+        val prev = _state.value
+        val updatedDevices = prev.myDevices.map {
+            if (it.deviceId == targetDeviceId) it.copy(volume = clamped) else it
+        }
+        _state.value = prev.copy(
+            myDevices = updatedDevices,
+            activeRoom = prev.activeRoom?.copy(
+                devices = prev.activeRoom.devices.map {
+                    if (it.deviceId == targetDeviceId) it.copy(volume = clamped) else it
+                }
+            )
+        )
+        scope.launch {
+            val payload = buildJsonObject {
+                put("action", "set_device_volume")
+                put("deviceId", prefs.deviceId)
+                put("targetDeviceId", targetDeviceId)
+                put("volume", clamped.toDouble())
+            }
+            api.sendSyncAction(payload)
+        }
     }
 
     suspend fun setDeviceAudioOutput(targetDeviceId: String, isAudioOutput: Boolean, exclusive: Boolean = true): Result<Unit> {

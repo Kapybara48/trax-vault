@@ -38,6 +38,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -489,6 +491,53 @@ fun SyncScreen(
                                     ) {
                                         Text("Sync With This Device", color = EmeraldBright, fontSize = 11.sp, maxLines = 1, softWrap = false)
                                     }
+                                }
+                            }
+
+                            // Remote Volume Slider for your own connected devices
+                            val canControlVol = isThisPhone || (myDevice != null && dev.userId == myDevice.userId) || activeRoom?.type == "personal"
+                            if (canControlVol) {
+                                var sliderVol by remember(dev.deviceId, dev.volume) { mutableStateOf(dev.volume) }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    IconButton(
+                                        onClick = {
+                                            val next = if (sliderVol > 0f) 0f else 0.7f
+                                            sliderVol = next
+                                            syncClient.setDeviceVolume(dev.deviceId, next)
+                                        },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            if (sliderVol <= 0.01f) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                                            contentDescription = "Mute/Unmute",
+                                            tint = if (sliderVol <= 0.01f) RoseError else EmeraldBright,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Slider(
+                                        value = sliderVol,
+                                        onValueChange = { v -> sliderVol = v },
+                                        onValueChangeFinished = {
+                                            syncClient.setDeviceVolume(dev.deviceId, sliderVol)
+                                        },
+                                        valueRange = 0f..1f,
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = EmeraldBright,
+                                            activeTrackColor = EmeraldPrimary,
+                                            inactiveTrackColor = ObsidianBorder
+                                        ),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "${(sliderVol * 100).toInt()}%",
+                                        color = TextSecondary,
+                                        fontSize = 11.sp,
+                                        modifier = Modifier.width(34.dp)
+                                    )
                                 }
                             }
                         }

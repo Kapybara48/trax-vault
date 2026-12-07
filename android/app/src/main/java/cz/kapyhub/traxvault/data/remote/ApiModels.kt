@@ -108,6 +108,7 @@ data class SyncDevice(
     val username: String = "",
     val isAudioOutput: Boolean = false,
     val isStandalone: Boolean = false,
+    val volume: Float = 1f,
     val isOnline: Boolean = true
 )
 

@@ -4,6 +4,7 @@ import {
 	listPublicRooms,
 	updateRoomPlaybackState,
 	setDeviceAudioMode,
+	setDeviceVolume,
 	setDeviceStandaloneMode,
 	syncWithTargetDevice,
 	renameDevice,
@@ -76,6 +77,20 @@ export const POST = async ({ request, locals }: RequestEvent) => {
 				isAudioOutput: Boolean(body.isAudioOutput),
 				exclusive: Boolean(body.exclusive)
 			});
+			return json({ ...res, serverNowMs: Date.now() });
+		}
+
+		case 'set_device_volume': {
+			const res = setDeviceVolume({
+				deviceId,
+				targetDeviceId: typeof body.targetDeviceId === 'string' ? body.targetDeviceId : undefined,
+				userId: user.id,
+				username: user.username,
+				volume: typeof body.volume === 'number' ? body.volume : parseFloat(String(body.volume ?? '1'))
+			});
+			if (!res.ok) {
+				return json({ error: res.error, ...res }, { status: 403 });
+			}
 			return json({ ...res, serverNowMs: Date.now() });
 		}
 

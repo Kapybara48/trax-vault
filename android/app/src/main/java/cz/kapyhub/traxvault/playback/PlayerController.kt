@@ -2,8 +2,10 @@ package cz.kapyhub.traxvault.playback
 
 import android.content.ComponentName
 import android.content.Context
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
+import kotlin.math.roundToInt
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -64,6 +66,28 @@ class PlayerController(
         startPositionTicker()
         syncClient.onRemoteStateReceived = { remote ->
             scope.launch { applyRemoteSyncState(remote) }
+        }
+        syncClient.onRemoteVolumeChanged = { vol ->
+            applyRemoteMediaVolume(vol)
+        }
+        syncClient.onConnectedReportVolume = {
+            getCurrentMediaVolumeFraction()
+        }
+    }
+
+    private fun getCurrentMediaVolumeFraction(): Float {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 1f
+        val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val curVol = am.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxVol)
+        return curVol.toFloat() / maxVol.toFloat()
+    }
+
+    fun applyRemoteMediaVolume(vol: Float) {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val targetIdx = (vol.coerceIn(0f, 1f) * maxVol).roundToInt().coerceIn(0, maxVol)
+        runCatching {
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, targetIdx, 0)
         }
     }
 

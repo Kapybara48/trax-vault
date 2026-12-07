@@ -512,11 +512,15 @@
 						<div class="space-y-2">
 							{#each player.connectedDevices as dev (dev.deviceId)}
 								{@const isSelf = dev.deviceId === player.deviceId}
+								{@const selfDevice = player.connectedDevices.find((d) => d.deviceId === player.deviceId)}
+								{@const canControlVolume = isSelf || (selfDevice && dev.userId === selfDevice.userId) || player.activeRoom?.type === 'personal'}
+								{@const devVolume = isSelf ? (player.isMuted ? 0 : player.volume) : (typeof dev.volume === 'number' ? dev.volume : 1)}
 								<div
-									class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border transition {isSelf
+									class="flex flex-col gap-2.5 p-3 rounded-xl border transition {isSelf
 										? 'bg-neutral-900/90 border-emerald-500/40'
 										: 'bg-neutral-950/70 border-neutral-800'}"
 								>
+									<div class="flex flex-wrap items-center justify-between gap-3">
 									<div class="flex items-center gap-3 min-w-0">
 										<div
 											class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border {dev.isStandalone
@@ -635,6 +639,38 @@
 											{/if}
 										{/if}
 									</div>
+									</div>
+
+									<!-- Remote Device Volume Control -->
+									{#if canControlVolume}
+										<div class="flex items-center gap-2.5 pt-2 border-t border-neutral-800/70">
+											<button
+												type="button"
+												onclick={() => player.setRemoteDeviceVolume(dev.deviceId, devVolume > 0 ? 0 : 0.7)}
+												class="p-1 rounded-lg text-neutral-400 hover:text-emerald-400 hover:bg-neutral-800/80 transition cursor-pointer shrink-0"
+												title={devVolume > 0 ? `Mute ${dev.deviceName}` : `Unmute ${dev.deviceName}`}
+											>
+												{#if devVolume <= 0}
+													<VolumeX class="w-3.5 h-3.5 text-rose-400" />
+												{:else}
+													<Volume2 class="w-3.5 h-3.5 text-emerald-400" />
+												{/if}
+											</button>
+											<input
+												type="range"
+												min="0"
+												max="1"
+												step="0.02"
+												value={devVolume}
+												oninput={(e) => player.setRemoteDeviceVolume(dev.deviceId, parseFloat((e.currentTarget as HTMLInputElement).value))}
+												class="flex-1 h-1.5 accent-emerald-500 cursor-pointer"
+												aria-label={`Volume for ${dev.deviceName}`}
+											/>
+											<span class="text-[11px] font-mono text-neutral-400 w-9 text-right shrink-0">
+												{Math.round(devVolume * 100)}%
+											</span>
+										</div>
+									{/if}
 								</div>
 							{/each}
 						</div>
