@@ -90,7 +90,6 @@ fun LibraryScreen(
     val downloadedTracks by repository.observeDownloadedTracks().collectAsState(initial = emptyList())
     val albumGridColumns by repository.prefs.albumGridColumns.collectAsState()
     val isSyncing by repository.isSyncing.collectAsState()
-    val dlState by downloadManager.state.collectAsState()
 
     val downloadedByAlbum = remember(downloadedTracks) {
         downloadedTracks.groupBy { it.albumId }
@@ -229,21 +228,11 @@ fun LibraryScreen(
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(filteredAlbums, key = { it.id }) { album ->
-                                val dlCount = downloadedByAlbum[album.id]?.size ?: 0
-                                val isComplete = album.trackCount > 0 && dlCount >= album.trackCount
-                                val isQueued = dlState.activeItem?.track?.albumId == album.id ||
-                                    dlState.pending.any { it.track.albumId == album.id }
                                 AlbumGridCard(
                                     album = album,
                                     coverModel = repository.resolveCoverModel(album.coverUrl, localCoverByAlbum[album.id]),
-                                    isDownloaded = isComplete,
-                                    isQueued = isQueued,
                                     compact = albumGridColumns >= 3,
-                                    onClick = { onOpenAlbum(album.id) },
-                                    onDownloadClick = {
-                                        if (isComplete) downloadManager.deleteAlbumDownloads(album.id)
-                                        else downloadManager.enqueueAlbum(album.id)
-                                    }
+                                    onClick = { onOpenAlbum(album.id) }
                                 )
                             }
                         }
@@ -253,20 +242,10 @@ fun LibraryScreen(
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(filteredAlbums, key = { it.id }) { album ->
-                                val dlCount = downloadedByAlbum[album.id]?.size ?: 0
-                                val isComplete = album.trackCount > 0 && dlCount >= album.trackCount
-                                val isQueued = dlState.activeItem?.track?.albumId == album.id ||
-                                    dlState.pending.any { it.track.albumId == album.id }
                                 AlbumListRow(
                                     album = album,
                                     coverModel = repository.resolveCoverModel(album.coverUrl, localCoverByAlbum[album.id]),
-                                    isDownloaded = isComplete,
-                                    isQueued = isQueued,
-                                    onClick = { onOpenAlbum(album.id) },
-                                    onDownloadClick = {
-                                        if (isComplete) downloadManager.deleteAlbumDownloads(album.id)
-                                        else downloadManager.enqueueAlbum(album.id)
-                                    }
+                                    onClick = { onOpenAlbum(album.id) }
                                 )
                             }
                         }
@@ -325,11 +304,8 @@ fun LibraryScreen(
 private fun AlbumGridCard(
     album: AlbumEntity,
     coverModel: Any?,
-    isDownloaded: Boolean,
-    isQueued: Boolean,
     compact: Boolean = false,
-    onClick: () -> Unit,
-    onDownloadClick: () -> Unit
+    onClick: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -340,33 +316,14 @@ private fun AlbumGridCard(
             .clickable(onClick = onClick)
             .padding(if (compact) 6.dp else 8.dp)
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            ArtworkImage(
-                model = coverModel,
-                contentDescription = album.title,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f),
-                cornerRadius = if (compact) 6.dp else 8.dp
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(if (compact) 4.dp else 6.dp)
-                    .size(if (compact) 24.dp else 30.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.72f))
-                    .clickable(onClick = onDownloadClick),
-                contentAlignment = Alignment.Center
-            ) {
-                val iconSize = if (compact) 13.dp else 17.dp
-                when {
-                    isQueued -> CircularProgressIndicator(modifier = Modifier.size(iconSize), color = AmberAccent, strokeWidth = 2.dp)
-                    isDownloaded -> Icon(Icons.Rounded.DownloadDone, "Downloaded", tint = EmeraldBright, modifier = Modifier.size(iconSize))
-                    else -> Icon(Icons.Rounded.Download, "Download", tint = TextPrimary, modifier = Modifier.size(iconSize))
-                }
-            }
-        }
+        ArtworkImage(
+            model = coverModel,
+            contentDescription = album.title,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f),
+            cornerRadius = if (compact) 6.dp else 8.dp
+        )
         Spacer(Modifier.height(if (compact) 5.dp else 8.dp))
         Text(
             text = album.title,
@@ -390,10 +347,7 @@ private fun AlbumGridCard(
 private fun AlbumListRow(
     album: AlbumEntity,
     coverModel: Any?,
-    isDownloaded: Boolean,
-    isQueued: Boolean,
-    onClick: () -> Unit,
-    onDownloadClick: () -> Unit
+    onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -418,13 +372,6 @@ private fun AlbumListRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-        }
-        IconButton(onClick = onDownloadClick) {
-            when {
-                isQueued -> CircularProgressIndicator(modifier = Modifier.size(18.dp), color = AmberAccent, strokeWidth = 2.dp)
-                isDownloaded -> Icon(Icons.Rounded.DownloadDone, "Downloaded", tint = EmeraldBright)
-                else -> Icon(Icons.Rounded.Download, "Download", tint = TextSecondary)
-            }
         }
     }
 }

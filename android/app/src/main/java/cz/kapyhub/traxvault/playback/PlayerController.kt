@@ -54,7 +54,12 @@ class PlayerController(
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
 
-    private val _state = MutableStateFlow(PlayerUiState())
+    private val _state = MutableStateFlow(
+        PlayerUiState(
+            shuffleEnabled = repository.prefs.shuffleEnabled.value,
+            repeatMode = repository.prefs.repeatMode.value
+        )
+    )
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
     private val trackMap = mutableMapOf<Int, TrackEntity>()
@@ -103,6 +108,8 @@ class PlayerController(
                 runCatching {
                     val controller = future.get()
                     mediaController = controller
+                    controller.shuffleModeEnabled = repository.prefs.shuffleEnabled.value
+                    controller.repeatMode = repository.prefs.repeatMode.value
                     controller.addListener(playerListener)
                     syncFromPlayer(controller)
                 }
@@ -225,23 +232,29 @@ class PlayerController(
         }
     }
 
-    fun playTracks(tracks: List<TrackEntity>, startIndex: Int = 0, shuffle: Boolean = false) {
+    fun playTracks(tracks: List<TrackEntity>, startIndex: Int = 0, shuffle: Boolean? = null) {
         if (tracks.isEmpty()) return
         scope.launch {
             val controller = mediaController ?: return@launch
             val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
             tracks.forEach { trackMap[it.id] = it }
 
+            val effectiveShuffle = shuffle ?: repository.prefs.shuffleEnabled.value
+            if (shuffle != null) {
+                repository.prefs.setShuffleEnabled(shuffle)
+            }
+
             if (isRemoteCompanionMode()) {
                 val track = tracks[safeIndex]
-                controller.shuffleModeEnabled = shuffle
+                controller.shuffleModeEnabled = effectiveShuffle
                 _state.value = _state.value.copy(
                     queue = tracks,
                     currentTrack = track,
                     currentIndex = safeIndex,
                     isPlaying = true,
                     positionMs = 0L,
-                    durationMs = track.durationMs
+                    durationMs = track.durationMs,
+                    shuffleEnabled = effectiveShuffle
                 )
                 loadLyricsForTrack(track.id)
                 pushStateOverride(controller, isPlaying = true, positionMs = 0L, queueIndex = safeIndex, track = track)
@@ -253,7 +266,8 @@ class PlayerController(
             lastMediaIndex = safeIndex
             _state.value = _state.value.copy(queue = tracks, userQueueCount = 0)
 
-            controller.shuffleModeEnabled = shuffle
+            controller.shuffleModeEnabled = effectiveShuffle
+            controller.repeatMode = repository.prefs.repeatMode.value
             controller.setMediaItems(items, safeIndex, 0L)
             controller.prepare()
             controller.play()
@@ -453,16 +467,20 @@ class PlayerController(
 
     fun toggleShuffle() {
         val controller = mediaController ?: return
-        controller.shuffleModeEnabled = !controller.shuffleModeEnabled
+        val next = !controller.shuffleModeEnabled
+        controller.shuffleModeEnabled = next
+        repository.prefs.setShuffleEnabled(next)
     }
 
     fun cycleRepeatMode() {
         val controller = mediaController ?: return
-        controller.repeatMode = when (controller.repeatMode) {
+        val next = when (controller.repeatMode) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_OFF
         }
+        controller.repeatMode = next
+        repository.prefs.setRepeatMode(next)
     }
 
     fun stopAndClear() {

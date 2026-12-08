@@ -48,6 +48,7 @@ import cz.kapyhub.traxvault.download.OfflineDownloadManager
 import cz.kapyhub.traxvault.playback.PlayerController
 import cz.kapyhub.traxvault.ui.components.AddToPlaylistSheet
 import cz.kapyhub.traxvault.ui.components.ArtworkImage
+import cz.kapyhub.traxvault.ui.components.ConfirmDeleteDialog
 import cz.kapyhub.traxvault.ui.components.CreatePlaylistDialog
 import cz.kapyhub.traxvault.ui.components.TrackRowItem
 import cz.kapyhub.traxvault.ui.theme.EmeraldBright
@@ -93,6 +94,7 @@ fun AlbumDetailScreen(
 
     var addToPlaylistTrack by remember { mutableStateOf<TrackEntity?>(null) }
     var showCreatePlaylistForTrack by remember { mutableStateOf<TrackEntity?>(null) }
+    var showConfirmDeleteAlbum by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -123,12 +125,12 @@ fun AlbumDetailScreen(
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = TextPrimary)
                         }
                         IconButton(onClick = {
-                            if (allDownloaded) downloadManager.deleteAlbumDownloads(albumId)
+                            if (allDownloaded) showConfirmDeleteAlbum = true
                             else downloadManager.enqueueAlbum(albumId)
                         }) {
                             Icon(
                                 if (allDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
-                                contentDescription = "Download Album",
+                                contentDescription = if (allDownloaded) "Delete Offline Album" else "Download Album",
                                 tint = if (allDownloaded) EmeraldBright else TextPrimary
                             )
                         }
@@ -163,7 +165,7 @@ fun AlbumDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Button(
-                            onClick = { playerController.playTracks(tracks, 0, shuffle = false) },
+                            onClick = { playerController.playTracks(tracks, 0) },
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
                         ) {
@@ -287,6 +289,18 @@ fun AlbumDetailScreen(
             onConfirm = { name, comment ->
                 showCreatePlaylistForTrack = null
                 scope.launch { repository.createPlaylist(name, comment, listOf(tr.id)) }
+            }
+        )
+    }
+
+    if (showConfirmDeleteAlbum) {
+        ConfirmDeleteDialog(
+            title = "Delete Offline Album?",
+            message = "Do you really want to delete the downloaded tracks for \"${album?.title ?: "this album"}\" from this device?",
+            onDismiss = { showConfirmDeleteAlbum = false },
+            onConfirm = {
+                showConfirmDeleteAlbum = false
+                downloadManager.deleteAlbumDownloads(albumId)
             }
         )
     }

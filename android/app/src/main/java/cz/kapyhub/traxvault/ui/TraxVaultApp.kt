@@ -264,7 +264,18 @@ fun TraxVaultApp(app: TraxVaultApplication) {
                     state = playerState,
                     coverModel = currentTrackCoverModel,
                     playerController = app.playerController,
-                    onDismiss = { showNowPlaying = false }
+                    onDismiss = { showNowPlaying = false },
+                    onOpenAlbum = { albumId ->
+                        showNowPlaying = false
+                        if (albumId > 0) {
+                            val currentAlbumId = backStackEntry?.arguments?.getInt("albumId")
+                            if (!(currentRoute == "album/{albumId}" && currentAlbumId == albumId)) {
+                                navController.navigate("album/$albumId") {
+                                    launchSingleTop = true
+                                }
+                            }
+                        }
+                    }
                 )
             }
 

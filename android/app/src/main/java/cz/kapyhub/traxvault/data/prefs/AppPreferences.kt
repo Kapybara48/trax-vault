@@ -34,6 +34,12 @@ class AppPreferences(context: Context) {
     private val _albumGridColumns = MutableStateFlow(prefs.getInt(KEY_ALBUM_GRID_COLUMNS, 2).coerceIn(2, 4))
     val albumGridColumns: StateFlow<Int> = _albumGridColumns.asStateFlow()
 
+    private val _shuffleEnabled = MutableStateFlow(prefs.getBoolean(KEY_SHUFFLE_ENABLED, false))
+    val shuffleEnabled: StateFlow<Boolean> = _shuffleEnabled.asStateFlow()
+
+    private val _repeatMode = MutableStateFlow(prefs.getInt(KEY_REPEAT_MODE, 0).coerceIn(0, 2))
+    val repeatMode: StateFlow<Int> = _repeatMode.asStateFlow()
+
     private val _lastSyncedAt = MutableStateFlow(prefs.getLong(KEY_LAST_SYNCED_AT, 0L))
     val lastSyncedAt: StateFlow<Long> = _lastSyncedAt.asStateFlow()
 
@@ -104,6 +110,17 @@ class AppPreferences(context: Context) {
         _albumGridColumns.value = clamped
     }
 
+    fun setShuffleEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SHUFFLE_ENABLED, enabled).apply()
+        _shuffleEnabled.value = enabled
+    }
+
+    fun setRepeatMode(mode: Int) {
+        val clamped = mode.coerceIn(0, 2)
+        prefs.edit().putInt(KEY_REPEAT_MODE, clamped).apply()
+        _repeatMode.value = clamped
+    }
+
     fun setDeviceName(name: String) {
         prefs.edit().putString(KEY_DEVICE_NAME, name.trim()).apply()
     }
@@ -145,6 +162,8 @@ class AppPreferences(context: Context) {
         private const val KEY_STREAMING_QUALITY = "streaming_quality"
         private const val KEY_DOWNLOAD_QUALITY = "download_quality"
         private const val KEY_ALBUM_GRID_COLUMNS = "album_grid_columns"
+        private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"
+        private const val KEY_REPEAT_MODE = "repeat_mode"
         private const val KEY_LAST_SYNCED_AT = "last_synced_at"
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_DEVICE_NAME = "device_name"

@@ -29,7 +29,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +44,7 @@ import cz.kapyhub.traxvault.BuildConfig
 import cz.kapyhub.traxvault.data.repository.TraxRepository
 import cz.kapyhub.traxvault.download.OfflineDownloadManager
 import cz.kapyhub.traxvault.playback.PlayerController
+import cz.kapyhub.traxvault.ui.components.ConfirmDeleteDialog
 import cz.kapyhub.traxvault.ui.components.formatBytes
 import cz.kapyhub.traxvault.ui.theme.EmeraldBright
 import cz.kapyhub.traxvault.ui.theme.EmeraldDark
@@ -210,13 +214,25 @@ fun SettingsScreen(
                 ) {
                     Text("Manage Queue", color = EmeraldBright, fontSize = 12.sp)
                 }
+                var showConfirmClearAll by remember { mutableStateOf(false) }
                 OutlinedButton(
-                    onClick = { downloadManager.deleteAllDownloads() },
+                    onClick = { showConfirmClearAll = true },
                     enabled = downloadedTracks.isNotEmpty(),
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = RoseError)
                 ) {
                     Text("Clear All", fontSize = 12.sp)
+                }
+                if (showConfirmClearAll) {
+                    ConfirmDeleteDialog(
+                        title = "Delete All Offline Music?",
+                        message = "Do you really want to delete all ${downloadedTracks.size} downloaded tracks (${formatBytes(totalDownloadBytes)}) from this device?",
+                        onDismiss = { showConfirmClearAll = false },
+                        onConfirm = {
+                            showConfirmClearAll = false
+                            downloadManager.deleteAllDownloads()
+                        }
+                    )
                 }
             }
         }

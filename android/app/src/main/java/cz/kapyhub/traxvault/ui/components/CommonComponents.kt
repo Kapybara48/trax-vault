@@ -1,8 +1,12 @@
 package cz.kapyhub.traxvault.ui.components
 
+import android.widget.Toast
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,15 +57,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
@@ -72,6 +84,8 @@ import cz.kapyhub.traxvault.ui.theme.AmberAccent
 import cz.kapyhub.traxvault.ui.theme.EmeraldBright
 import cz.kapyhub.traxvault.ui.theme.EmeraldDark
 import cz.kapyhub.traxvault.ui.theme.EmeraldPrimary
+import cz.kapyhub.traxvault.ui.theme.EmeraldSurfaceTint
+import cz.kapyhub.traxvault.ui.theme.ObsidianBg
 import cz.kapyhub.traxvault.ui.theme.ObsidianBorder
 import cz.kapyhub.traxvault.ui.theme.ObsidianCard
 import cz.kapyhub.traxvault.ui.theme.ObsidianSurface
@@ -79,6 +93,8 @@ import cz.kapyhub.traxvault.ui.theme.RoseError
 import cz.kapyhub.traxvault.ui.theme.TextMuted
 import cz.kapyhub.traxvault.ui.theme.TextPrimary
 import cz.kapyhub.traxvault.ui.theme.TextSecondary
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 fun formatDuration(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)
@@ -449,19 +465,60 @@ fun DownloadsManagerSheet(
             }
 
             if (totalDownloadedCount > 0) {
+                var showConfirmClearAll by remember { mutableStateOf(false) }
                 HorizontalDivider(color = ObsidianBorder)
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(
-                    onClick = onClearAll,
+                    onClick = { showConfirmClearAll = true },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = RoseError)
                 ) {
                     Text("Delete All Offline Music (${formatBytes(totalDownloadedBytes)})")
                 }
+                if (showConfirmClearAll) {
+                    ConfirmDeleteDialog(
+                        title = "Delete All Offline Music?",
+                        message = "Do you really want to delete all $totalDownloadedCount downloaded tracks (${formatBytes(totalDownloadedBytes)}) from this device?",
+                        onDismiss = { showConfirmClearAll = false },
+                        onConfirm = {
+                            showConfirmClearAll = false
+                            onClearAll()
+                        }
+                    )
+                }
             }
             Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+@Composable
+fun ConfirmDeleteDialog(
+    title: String,
+    message: String,
+    confirmLabel: String = "Delete",
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianSurface,
+        title = { Text(title, color = TextPrimary, fontWeight = FontWeight.Bold) },
+        text = { Text(message, color = TextSecondary, fontSize = 14.sp) },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(containerColor = RoseError)
+            ) {
+                Text(confirmLabel, color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = TextSecondary)
+            }
+        }
+    )
 }
 
 @Composable
@@ -480,109 +537,204 @@ fun TrackRowItem(
     onExtraMenuAction: (() -> Unit)? = null
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    var showConfirmDeleteDownload by remember { mutableStateOf(false) }
 
-    Row(
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val thresholdPx = with(density) { 68.dp.toPx() }
+    val maxSwipePx = with(density) { 112.dp.toPx() }
+    val offsetX = remember(track.id) { Animatable(0f) }
+    var hapticFired by remember(track.id) { mutableStateOf(false) }
+
+    val pastThreshold = offsetX.value >= thresholdPx
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .background(if (isCurrent) EmeraldDark.copy(alpha = 0.35f) else Color.Transparent)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .pointerInput(track.id) {
+                detectHorizontalDragGestures(
+                    onDragStart = { hapticFired = false },
+                    onHorizontalDrag = { change, dragAmount ->
+                        val next = (offsetX.value + dragAmount).coerceIn(0f, maxSwipePx)
+                        if (next > 0f || offsetX.value > 0f) {
+                            change.consume()
+                            scope.launch { offsetX.snapTo(next) }
+                            if (next >= thresholdPx && !hapticFired) {
+                                hapticFired = true
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            } else if (next < thresholdPx * 0.85f) {
+                                hapticFired = false
+                            }
+                        }
+                    },
+                    onDragEnd = {
+                        val shouldQueue = offsetX.value >= thresholdPx
+                        scope.launch {
+                            offsetX.animateTo(0f, animationSpec = tween(durationMillis = 180))
+                        }
+                        if (shouldQueue) {
+                            onAddToQueue()
+                            Toast.makeText(context, "Added to queue: ${track.title}", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onDragCancel = {
+                        scope.launch {
+                            offsetX.animateTo(0f, animationSpec = tween(durationMillis = 180))
+                        }
+                    }
+                )
+            }
     ) {
-        if (indexLabel != null) {
-            Text(
-                text = indexLabel,
-                color = if (isCurrent) EmeraldBright else TextMuted,
-                fontSize = 13.sp,
-                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                modifier = Modifier.width(28.dp)
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = track.title,
-                color = if (isCurrent) EmeraldBright else TextPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(2.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (isDownloaded) {
-                    Icon(
-                        imageVector = Icons.Rounded.DownloadDone,
-                        contentDescription = "Downloaded",
-                        tint = EmeraldPrimary,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                } else if (isQueuedForDownload) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(11.dp),
-                        color = AmberAccent,
-                        strokeWidth = 1.5.dp
-                    )
-                    Spacer(Modifier.width(4.dp))
-                }
+        // Revealed background when swiping right to add to queue
+        if (offsetX.value > 2f) {
+            Row(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(if (pastThreshold) EmeraldPrimary else EmeraldDark)
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.QueueMusic,
+                    contentDescription = "Add to Queue",
+                    tint = if (pastThreshold) ObsidianBg else EmeraldBright,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "${track.displayArtist} • ${track.format.uppercase()}${track.bitrateKbps?.let { " ${it}k" } ?: ""}",
-                    color = TextSecondary,
-                    fontSize = 11.sp,
+                    text = "Add to Queue",
+                    color = if (pastThreshold) ObsidianBg else EmeraldBright,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .background(if (isCurrent) EmeraldSurfaceTint else ObsidianBg)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (indexLabel != null) {
+                Text(
+                    text = indexLabel,
+                    color = if (isCurrent) EmeraldBright else TextMuted,
+                    fontSize = 13.sp,
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                    modifier = Modifier.width(28.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.title,
+                    color = if (isCurrent) EmeraldBright else TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
-        }
-        Text(
-            text = formatDuration(track.durationMs),
-            color = TextMuted,
-            fontSize = 12.sp,
-            modifier = Modifier.padding(horizontal = 6.dp)
-        )
-        Box {
-            IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Rounded.MoreVert, contentDescription = "Options", tint = TextSecondary, modifier = Modifier.size(18.dp))
-            }
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-                modifier = Modifier.background(ObsidianCard)
-            ) {
-                DropdownMenuItem(
-                    text = { Text("Play Next", color = TextPrimary) },
-                    leadingIcon = { Icon(Icons.Rounded.PlayArrow, null, tint = EmeraldBright) },
-                    onClick = { menuExpanded = false; onPlayNext() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Add to Queue", color = TextPrimary) },
-                    leadingIcon = { Icon(Icons.Rounded.QueueMusic, null, tint = TextSecondary) },
-                    onClick = { menuExpanded = false; onAddToQueue() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Add to Playlist", color = TextPrimary) },
-                    leadingIcon = { Icon(Icons.Rounded.PlaylistAdd, null, tint = TextSecondary) },
-                    onClick = { menuExpanded = false; onAddToPlaylist() }
-                )
-                DropdownMenuItem(
-                    text = { Text(if (isDownloaded) "Remove Download" else "Download Track", color = TextPrimary) },
-                    leadingIcon = {
+                Spacer(Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isDownloaded) {
                         Icon(
-                            if (isDownloaded) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
-                            null,
-                            tint = if (isDownloaded) RoseError else EmeraldPrimary
+                            imageVector = Icons.Rounded.DownloadDone,
+                            contentDescription = "Downloaded",
+                            tint = EmeraldPrimary,
+                            modifier = Modifier.size(13.dp)
                         )
-                    },
-                    onClick = { menuExpanded = false; onDownloadOrDelete() }
-                )
-                if (extraMenuActionLabel != null && onExtraMenuAction != null) {
-                    DropdownMenuItem(
-                        text = { Text(extraMenuActionLabel, color = RoseError) },
-                        onClick = { menuExpanded = false; onExtraMenuAction() }
+                        Spacer(Modifier.width(4.dp))
+                    } else if (isQueuedForDownload) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(11.dp),
+                            color = AmberAccent,
+                            strokeWidth = 1.5.dp
+                        )
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(
+                        text = "${track.displayArtist} • ${track.format.uppercase()}${track.bitrateKbps?.let { " ${it}k" } ?: ""}",
+                        color = TextSecondary,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
+            Text(
+                text = formatDuration(track.durationMs),
+                color = TextMuted,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 6.dp)
+            )
+            Box {
+                IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = "Options", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    modifier = Modifier.background(ObsidianCard)
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Play Next", color = TextPrimary) },
+                        leadingIcon = { Icon(Icons.Rounded.PlayArrow, null, tint = EmeraldBright) },
+                        onClick = { menuExpanded = false; onPlayNext() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Add to Queue", color = TextPrimary) },
+                        leadingIcon = { Icon(Icons.Rounded.QueueMusic, null, tint = TextSecondary) },
+                        onClick = { menuExpanded = false; onAddToQueue() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Add to Playlist", color = TextPrimary) },
+                        leadingIcon = { Icon(Icons.Rounded.PlaylistAdd, null, tint = TextSecondary) },
+                        onClick = { menuExpanded = false; onAddToPlaylist() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (isDownloaded) "Remove Download" else "Download Track", color = TextPrimary) },
+                        leadingIcon = {
+                            Icon(
+                                if (isDownloaded) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
+                                null,
+                                tint = if (isDownloaded) RoseError else EmeraldPrimary
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            if (isDownloaded) {
+                                showConfirmDeleteDownload = true
+                            } else {
+                                onDownloadOrDelete()
+                            }
+                        }
+                    )
+                    if (extraMenuActionLabel != null && onExtraMenuAction != null) {
+                        DropdownMenuItem(
+                            text = { Text(extraMenuActionLabel, color = RoseError) },
+                            onClick = { menuExpanded = false; onExtraMenuAction() }
+                        )
+                    }
+                }
+            }
         }
+    }
+
+    if (showConfirmDeleteDownload) {
+        ConfirmDeleteDialog(
+            title = "Delete Offline Track?",
+            message = "Do you really want to delete \"${track.title}\" from offline storage?",
+            onDismiss = { showConfirmDeleteDownload = false },
+            onConfirm = {
+                showConfirmDeleteDownload = false
+                onDownloadOrDelete()
+            }
+        )
     }
 }
 

@@ -2,6 +2,7 @@ package cz.kapyhub.traxvault.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -9,6 +10,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -56,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,11 +69,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.media3.common.Player
 import cz.kapyhub.traxvault.playback.PlayerController
 import cz.kapyhub.traxvault.playback.PlayerUiState
@@ -90,12 +101,22 @@ fun NowPlayingSheet(
     state: PlayerUiState,
     coverModel: Any?,
     playerController: PlayerController,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenAlbum: (Int) -> Unit
 ) {
     val track = state.currentTrack ?: return
     var activeTab by remember { mutableIntStateOf(0) } // 0=Artwork, 1=Lyrics, 2=Queue
     var isDraggingSlider by remember { mutableStateOf(false) }
     var dragPositionMs by remember { mutableStateOf(0f) }
+
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val horizontalThresholdPx = with(density) { 68.dp.toPx() }
+    val verticalThresholdPx = with(density) { 85.dp.toPx() }
+    val maxArtOffsetPx = with(density) { 120.dp.toPx() }
+    val maxSheetOffsetPx = with(density) { 150.dp.toPx() }
+    val artOffsetX = remember { Animatable(0f) }
+    val sheetOffsetY = remember { Animatable(0f) }
 
     BackHandler {
         if (activeTab != 0) {
@@ -111,6 +132,7 @@ fun NowPlayingSheet(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .offset { IntOffset(0, sheetOffsetY.value.roundToInt()) }
             .background(ObsidianBg)
             .background(
                 Brush.verticalGradient(
@@ -127,111 +149,204 @@ fun NowPlayingSheet(
     ) {
         // TOP VISUAL AREA:
         // - In Artwork mode (tab 0): subtle album label at top, big artwork in center, title/artist below artwork
+        //   Supports swipe down -> go to album, swipe left/right -> next/previous song!
         // - In Lyrics/Queue mode (tab 1/2): compact Track Name + Artist + mini cover pushed UP to the top, Lyrics/Queue in the middle!
         if (activeTab == 0) {
-            // Minimal visual-only top bar (no hard-to-reach action buttons at top!)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp, bottom = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .weight(1f)
+                    .pointerInput(track.id) {
+                        var totalX = 0f
+                        var totalY = 0f
+                        var lockedAxis: Char? = null // 'H' or 'V'
+                        detectDragGestures(
+                            onDragStart = {
+                                totalX = 0f
+                                totalY = 0f
+                                lockedAxis = null
+                            },
+                            onDrag = { change, dragAmount ->
+                                totalX += dragAmount.x
+                                totalY += dragAmount.y
+                                if (lockedAxis == null && (abs(totalX) > 14f || abs(totalY) > 14f)) {
+                                    lockedAxis = if (abs(totalX) >= abs(totalY)) 'H' else 'V'
+                                }
+                                when (lockedAxis) {
+                                    'H' -> {
+                                        change.consume()
+                                        scope.launch {
+                                            artOffsetX.snapTo(totalX.coerceIn(-maxArtOffsetPx, maxArtOffsetPx))
+                                        }
+                                    }
+                                    'V' -> {
+                                        if (totalY > 0f) {
+                                            change.consume()
+                                            scope.launch {
+                                                sheetOffsetY.snapTo((totalY * 0.65f).coerceIn(0f, maxSheetOffsetPx))
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            onDragEnd = {
+                                val axis = lockedAxis
+                                val dx = totalX
+                                val dy = totalY
+                                scope.launch {
+                                    artOffsetX.animateTo(0f, animationSpec = tween(180))
+                                }
+                                scope.launch {
+                                    sheetOffsetY.animateTo(0f, animationSpec = tween(180))
+                                }
+                                if (axis == 'V' && dy >= verticalThresholdPx) {
+                                    onOpenAlbum(track.albumId)
+                                } else if (axis == 'H') {
+                                    if (dx <= -horizontalThresholdPx) {
+                                        playerController.skipNext()
+                                    } else if (dx >= horizontalThresholdPx) {
+                                        playerController.skipPrevious()
+                                    }
+                                }
+                            },
+                            onDragCancel = {
+                                scope.launch { artOffsetX.animateTo(0f, animationSpec = tween(180)) }
+                                scope.launch { sheetOffsetY.animateTo(0f, animationSpec = tween(180)) }
+                            }
+                        )
+                    }
             ) {
+                // Minimal visual-only top bar (tap album title to open album)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenAlbum(track.albumId) }
+                        .padding(top = 4.dp, bottom = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(ObsidianBorder)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = if (state.isPlayingOfflineFile) "PLAYING OFFLINE" else "NOW PLAYING",
+                        color = if (state.isPlayingOfflineFile) EmeraldBright else TextSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp
+                    )
+                    Text(
+                        text = track.albumTitle,
+                        color = TextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Big Artwork Visual pushed up in center
                 Box(
                     modifier = Modifier
-                        .width(36.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(ObsidianBorder)
-                        .clickable { onDismiss() }
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = if (state.isPlayingOfflineFile) "PLAYING OFFLINE" else "NOW PLAYING",
-                    color = if (state.isPlayingOfflineFile) EmeraldBright else TextSecondary,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp
-                )
-                Text(
-                    text = track.albumTitle,
-                    color = TextPrimary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            // Big Artwork Visual pushed up in center
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                ArtworkImage(
-                    model = coverModel,
-                    contentDescription = track.title,
-                    modifier = Modifier
-                        .fillMaxWidth(0.90f)
-                        .aspectRatio(1f),
-                    cornerRadius = 20.dp
-                )
-            }
-
-            // Track Title + Artist + Fidelity Badge above controls
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = track.title,
-                    color = TextPrimary,
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.Black,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = track.displayArtist,
-                    color = TextSecondary,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = track.fidelityLabel,
-                        color = EmeraldBright,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
+                    ArtworkImage(
+                        model = coverModel,
+                        contentDescription = track.title,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(EmeraldDark)
-                            .border(1.dp, EmeraldPrimary, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .fillMaxWidth(0.90f)
+                            .aspectRatio(1f)
+                            .offset { IntOffset(artOffsetX.value.roundToInt(), 0) },
+                        cornerRadius = 20.dp
                     )
-                    if (state.isPlayingOfflineFile) {
+                }
+
+                // Track Title + Artist + Fidelity Badge above controls
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = track.title,
+                        color = TextPrimary,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = track.displayArtist,
+                        color = TextSecondary,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = "LOCAL FILE",
-                            color = ObsidianBg,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
+                            text = track.fidelityLabel,
+                            color = EmeraldBright,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(EmeraldPrimary)
-                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                .background(EmeraldDark)
+                                .border(1.dp, EmeraldPrimary, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
                         )
+                        if (state.isPlayingOfflineFile) {
+                            Text(
+                                text = "LOCAL FILE",
+                                color = ObsidianBg,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(EmeraldPrimary)
+                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
                     }
                 }
             }
         } else {
             // Lyrics / Queue mode: Track Name + Artist + Mini Artwork pushed UP to the top!
+            // Swipe down or tap header to jump to the album.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clickable { onOpenAlbum(track.albumId) }
+                    .pointerInput(track.id) {
+                        var totalY = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { totalY = 0f },
+                            onVerticalDrag = { _, dragAmount ->
+                                totalY += dragAmount
+                                if (totalY > 0f) {
+                                    scope.launch {
+                                        sheetOffsetY.snapTo((totalY * 0.65f).coerceIn(0f, maxSheetOffsetPx))
+                                    }
+                                }
+                            },
+                            onDragEnd = {
+                                val dy = totalY
+                                scope.launch { sheetOffsetY.animateTo(0f, animationSpec = tween(180)) }
+                                if (dy >= verticalThresholdPx) {
+                                    onOpenAlbum(track.albumId)
+                                }
+                            },
+                            onDragCancel = {
+                                scope.launch { sheetOffsetY.animateTo(0f, animationSpec = tween(180)) }
+                            }
+                        )
+                    }
                     .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
