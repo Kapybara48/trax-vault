@@ -31,6 +31,7 @@ data class PlayerUiState(
     val currentTrack: TrackEntity? = null,
     val queue: List<TrackEntity> = emptyList(),
     val currentIndex: Int = -1,
+    val userQueueCount: Int = 0,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val positionMs: Long = 0L,
@@ -59,6 +60,8 @@ class PlayerController(
     private val trackMap = mutableMapOf<Int, TrackEntity>()
     private val offlineFlags = mutableMapOf<Int, Boolean>()
     private var lastLoadedLyricsTrackId: Int? = null
+    private var lastMediaIndex: Int = -1
+    private var userQueueCount: Int = 0
     private var isApplyingRemoteSync = false
 
     init {
@@ -177,6 +180,12 @@ class PlayerController(
         val mediaId = controller.currentMediaItem?.mediaId?.toIntOrNull()
         val currentTrack = mediaId?.let { trackMap[it] } ?: _state.value.currentTrack
         val currentIdx = controller.currentMediaItemIndex
+        if (lastMediaIndex >= 0 && currentIdx > lastMediaIndex && userQueueCount > 0) {
+            val stepped = currentIdx - lastMediaIndex
+            userQueueCount = (userQueueCount - stepped).coerceAtLeast(0)
+        }
+        lastMediaIndex = currentIdx
+
         val pos = controller.currentPosition.coerceAtLeast(0L)
         val dur = controller.duration.takeIf { it > 0L } ?: currentTrack?.durationMs ?: 0L
         val isOfflineFile = mediaId?.let { offlineFlags[it] } ?: false
@@ -184,6 +193,7 @@ class PlayerController(
         _state.value = _state.value.copy(
             currentTrack = currentTrack,
             currentIndex = currentIdx,
+            userQueueCount = userQueueCount,
             isPlaying = controller.isPlaying,
             isBuffering = controller.playbackState == Player.STATE_BUFFERING,
             positionMs = pos,
@@ -239,7 +249,9 @@ class PlayerController(
             }
 
             val items = tracks.map { track -> buildMediaItem(track) }
-            _state.value = _state.value.copy(queue = tracks)
+            userQueueCount = 0
+            lastMediaIndex = safeIndex
+            _state.value = _state.value.copy(queue = tracks, userQueueCount = 0)
 
             controller.shuffleModeEnabled = shuffle
             controller.setMediaItems(items, safeIndex, 0L)
@@ -259,11 +271,13 @@ class PlayerController(
             }
             val item = buildMediaItem(track)
             trackMap[track.id] = track
-            val insertIdx = (controller.currentMediaItemIndex + 1).coerceAtMost(controller.mediaItemCount)
+            val curIdx = controller.currentMediaItemIndex.coerceAtLeast(0)
+            val insertIdx = (curIdx + 1).coerceAtMost(controller.mediaItemCount)
             controller.addMediaItem(insertIdx, item)
+            userQueueCount += 1
             val newQueue = _state.value.queue.toMutableList()
             newQueue.add(insertIdx.coerceAtMost(newQueue.size), track)
-            _state.value = _state.value.copy(queue = newQueue)
+            _state.value = _state.value.copy(queue = newQueue, userQueueCount = userQueueCount)
         }
     }
 
@@ -276,14 +290,46 @@ class PlayerController(
             }
             val item = buildMediaItem(track)
             trackMap[track.id] = track
-            controller.addMediaItem(item)
-            _state.value = _state.value.copy(queue = _state.value.queue + track)
+            val curIdx = controller.currentMediaItemIndex.coerceAtLeast(0)
+            // Primary User Queue: insert right after any existing user-queued tracks, BEFORE secondary album/playlist tracks
+            val insertIdx = (curIdx + 1 + userQueueCount).coerceAtMost(controller.mediaItemCount)
+            controller.addMediaItem(insertIdx, item)
+            userQueueCount += 1
+            val newQueue = _state.value.queue.toMutableList()
+            newQueue.add(insertIdx.coerceAtMost(newQueue.size), track)
+            _state.value = _state.value.copy(queue = newQueue, userQueueCount = userQueueCount)
+        }
+    }
+
+    fun clearUserQueue() {
+        val controller = mediaController ?: return
+        if (userQueueCount <= 0) return
+        val curIdx = controller.currentMediaItemIndex.coerceAtLeast(0)
+        val removeStart = curIdx + 1
+        val removeEnd = (removeStart + userQueueCount).coerceAtMost(controller.mediaItemCount)
+        if (removeStart < removeEnd) {
+            controller.removeMediaItems(removeStart, removeEnd)
+            val updated = _state.value.queue.toMutableList()
+            val safeEnd = removeEnd.coerceAtMost(updated.size)
+            if (removeStart < safeEnd) {
+                updated.subList(removeStart, safeEnd).clear()
+            }
+            userQueueCount = 0
+            _state.value = _state.value.copy(queue = updated, userQueueCount = 0)
         }
     }
 
     fun jumpToQueueIndex(index: Int) {
         val controller = mediaController ?: return
         if (index in 0 until controller.mediaItemCount) {
+            val curIdx = controller.currentMediaItemIndex.coerceAtLeast(0)
+            if (index > curIdx && userQueueCount > 0) {
+                val stepped = index - curIdx
+                userQueueCount = (userQueueCount - stepped).coerceAtLeast(0)
+            } else if (index < curIdx) {
+                userQueueCount = 0
+            }
+            lastMediaIndex = index
             controller.seekToDefaultPosition(index)
             controller.play()
         }
@@ -292,11 +338,15 @@ class PlayerController(
     fun removeFromQueue(index: Int) {
         val controller = mediaController ?: return
         if (index in 0 until controller.mediaItemCount) {
+            val curIdx = controller.currentMediaItemIndex.coerceAtLeast(0)
+            if (index in (curIdx + 1)..(curIdx + userQueueCount)) {
+                userQueueCount = (userQueueCount - 1).coerceAtLeast(0)
+            }
             controller.removeMediaItem(index)
             val updated = _state.value.queue.toMutableList()
             if (index in updated.indices) {
                 updated.removeAt(index)
-                _state.value = _state.value.copy(queue = updated)
+                _state.value = _state.value.copy(queue = updated, userQueueCount = userQueueCount)
             }
         }
     }

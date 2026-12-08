@@ -3,9 +3,7 @@ package cz.kapyhub.traxvault.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,7 +62,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -290,7 +287,8 @@ fun NowPlayingSheet(
                     QueuePanel(
                         state = state,
                         onJump = { playerController.jumpToQueueIndex(it) },
-                        onRemove = { playerController.removeFromQueue(it) }
+                        onRemove = { playerController.removeFromQueue(it) },
+                        onClearUserQueue = { playerController.clearUserQueue() }
                     )
                 }
             }
@@ -542,32 +540,23 @@ private fun LyricsPanel(
                             animationSpec = tween(durationMillis = 320),
                             label = "lyricBg"
                         )
-                        val animatedScale by animateFloatAsState(
-                            targetValue = if (isActive) 1.0f else 0.96f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            ),
-                            label = "lyricScale"
+                        val animatedAccent by animateColorAsState(
+                            targetValue = if (isActive) EmeraldPrimary else Color.Transparent,
+                            animationSpec = tween(durationMillis = 320),
+                            label = "lyricAccent"
                         )
                         val animatedAlpha by animateFloatAsState(
                             targetValue = when {
                                 isActive -> 1f
                                 !state.lyrics.isSynced -> 0.95f
-                                isPast -> 0.55f
-                                else -> 0.78f
+                                isPast -> 0.45f
+                                else -> 0.72f
                             },
                             animationSpec = tween(durationMillis = 320),
                             label = "lyricAlpha"
                         )
 
-                        Text(
-                            text = line.text,
-                            color = animatedColor,
-                            fontSize = 16.sp,
-                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                            lineHeight = 24.sp,
-                            textAlign = TextAlign.Start,
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
@@ -575,14 +564,28 @@ private fun LyricsPanel(
                                 .clickable(enabled = state.lyrics.isSynced && line.timeMs >= 0L) {
                                     onSeekTo(line.timeMs)
                                 }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                .graphicsLayer {
-                                    scaleX = animatedScale
-                                    scaleY = animatedScale
-                                    alpha = animatedAlpha
-                                    transformOrigin = TransformOrigin(0f, 0.5f)
-                                }
-                        )
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                                .graphicsLayer { alpha = animatedAlpha },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .height(20.dp)
+                                    .clip(CircleShape)
+                                    .background(animatedAccent)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = line.text,
+                                color = animatedColor,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 23.sp,
+                                textAlign = TextAlign.Start,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
@@ -594,8 +597,13 @@ private fun LyricsPanel(
 private fun QueuePanel(
     state: PlayerUiState,
     onJump: (Int) -> Unit,
-    onRemove: (Int) -> Unit
+    onRemove: (Int) -> Unit,
+    onClearUserQueue: () -> Unit
 ) {
+    val curIdx = state.currentIndex
+    val userQueueStart = if (curIdx >= 0) curIdx + 1 else 0
+    val userQueueEnd = (userQueueStart + state.userQueueCount).coerceAtMost(state.queue.size)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -605,21 +613,69 @@ private fun QueuePanel(
             .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
             .padding(12.dp)
     ) {
-        Text(
-            "Up Next (${state.queue.size})",
-            color = EmeraldBright,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(bottom = 8.dp)
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Queue (${state.queue.size})",
+                color = EmeraldBright,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+            if (state.userQueueCount > 0) {
+                Text(
+                    text = "Clear Queue (${state.userQueueCount})",
+                    color = TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(ObsidianBg)
+                        .clickable(onClick = onClearUserQueue)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             itemsIndexed(state.queue, key = { idx, t -> "${t.id}_$idx" }) { idx, tr ->
-                val isCurrent = idx == state.currentIndex
+                val isCurrent = idx == curIdx
+                val isUserQueued = idx in userQueueStart until userQueueEnd
+
+                if (idx == userQueueStart && state.userQueueCount > 0) {
+                    Text(
+                        text = "NEXT IN QUEUE",
+                        color = EmeraldBright,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp, start = 4.dp)
+                    )
+                } else if (idx == userQueueEnd && idx < state.queue.size && idx > curIdx) {
+                    Text(
+                        text = "NEXT FROM ALBUM / PLAYLIST",
+                        color = TextMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                        modifier = Modifier.padding(top = 10.dp, bottom = 4.dp, start = 4.dp)
+                    )
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (isCurrent) EmeraldSurfaceTint else Color.Transparent)
+                        .background(
+                            when {
+                                isCurrent -> EmeraldSurfaceTint
+                                isUserQueued -> Color(0xFF0E251E)
+                                else -> Color.Transparent
+                            }
+                        )
                         .clickable { onJump(idx) }
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -629,7 +685,7 @@ private fun QueuePanel(
                             tr.title,
                             color = if (isCurrent) EmeraldBright else TextPrimary,
                             fontSize = 13.sp,
-                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                            fontWeight = if (isCurrent || isUserQueued) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
