@@ -13,8 +13,8 @@ android {
         applicationId = "cz.kapyhub.traxvault"
         minSdk = 26
         targetSdk = 34
-        versionCode = 100817
-        versionName = "1.8.17"
+        versionCode = 100818
+        versionName = "1.8.18"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -65,11 +65,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -110,13 +112,43 @@ fun NowPlayingSheet(
     var dragPositionMs by remember { mutableStateOf(0f) }
 
     val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
     val scope = rememberCoroutineScope()
-    val horizontalThresholdPx = with(density) { 68.dp.toPx() }
-    val verticalThresholdPx = with(density) { 85.dp.toPx() }
-    val maxArtOffsetPx = with(density) { 120.dp.toPx() }
-    val maxSheetOffsetPx = with(density) { 150.dp.toPx() }
+    val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }.coerceAtLeast(360f)
+    val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }.coerceAtLeast(640f)
+    val horizontalThresholdPx = with(density) { 64.dp.toPx() }
+    val verticalThresholdPx = with(density) { 90.dp.toPx() }
     val artOffsetX = remember { Animatable(0f) }
     val sheetOffsetY = remember { Animatable(0f) }
+
+    fun animateTrackSwitch(direction: Int) {
+        // direction = -1 -> Next (current cover slides off left, next cover enters from right)
+        // direction = +1 -> Previous (current cover slides off right, previous cover enters from left)
+        scope.launch {
+            val outTarget = direction * screenWidthPx
+            artOffsetX.animateTo(
+                targetValue = outTarget,
+                animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing)
+            )
+            if (direction < 0) playerController.skipNext() else playerController.skipPrevious()
+            artOffsetX.snapTo(-outTarget)
+            artOffsetX.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 230, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+
+    fun animateDismissToAlbum(albumId: Int) {
+        scope.launch {
+            sheetOffsetY.animateTo(
+                targetValue = screenHeightPx,
+                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+            )
+            onOpenAlbum(albumId)
+            sheetOffsetY.snapTo(0f)
+        }
+    }
 
     BackHandler {
         if (activeTab != 0) {
@@ -145,11 +177,11 @@ fun NowPlayingSheet(
             ) {}
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .padding(vertical = 10.dp)
     ) {
         // TOP VISUAL AREA:
         // - In Artwork mode (tab 0): subtle album label at top, big artwork in center, title/artist below artwork
-        //   Supports swipe down -> go to album, swipe left/right -> next/previous song!
+        //   Supports full-screen swipe down -> go to album, full-width swipe left/right -> next/previous song!
         // - In Lyrics/Queue mode (tab 1/2): compact Track Name + Artist + mini cover pushed UP to the top, Lyrics/Queue in the middle!
         if (activeTab == 0) {
             Column(
@@ -176,14 +208,14 @@ fun NowPlayingSheet(
                                     'H' -> {
                                         change.consume()
                                         scope.launch {
-                                            artOffsetX.snapTo(totalX.coerceIn(-maxArtOffsetPx, maxArtOffsetPx))
+                                            artOffsetX.snapTo(totalX.coerceIn(-screenWidthPx, screenWidthPx))
                                         }
                                     }
                                     'V' -> {
                                         if (totalY > 0f) {
                                             change.consume()
                                             scope.launch {
-                                                sheetOffsetY.snapTo((totalY * 0.65f).coerceIn(0f, maxSheetOffsetPx))
+                                                sheetOffsetY.snapTo(totalY.coerceIn(0f, screenHeightPx))
                                             }
                                         }
                                     }
@@ -193,20 +225,23 @@ fun NowPlayingSheet(
                                 val axis = lockedAxis
                                 val dx = totalX
                                 val dy = totalY
-                                scope.launch {
-                                    artOffsetX.animateTo(0f, animationSpec = tween(180))
-                                }
-                                scope.launch {
-                                    sheetOffsetY.animateTo(0f, animationSpec = tween(180))
-                                }
-                                if (axis == 'V' && dy >= verticalThresholdPx) {
-                                    onOpenAlbum(track.albumId)
+                                if (axis == 'V') {
+                                    if (dy >= verticalThresholdPx) {
+                                        animateDismissToAlbum(track.albumId)
+                                    } else {
+                                        scope.launch { sheetOffsetY.animateTo(0f, animationSpec = tween(200)) }
+                                    }
                                 } else if (axis == 'H') {
                                     if (dx <= -horizontalThresholdPx) {
-                                        playerController.skipNext()
+                                        animateTrackSwitch(-1)
                                     } else if (dx >= horizontalThresholdPx) {
-                                        playerController.skipPrevious()
+                                        animateTrackSwitch(1)
+                                    } else {
+                                        scope.launch { artOffsetX.animateTo(0f, animationSpec = tween(200)) }
                                     }
+                                } else {
+                                    scope.launch { artOffsetX.animateTo(0f, animationSpec = tween(180)) }
+                                    scope.launch { sheetOffsetY.animateTo(0f, animationSpec = tween(180)) }
                                 }
                             },
                             onDragCancel = {
@@ -221,7 +256,7 @@ fun NowPlayingSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onOpenAlbum(track.albumId) }
-                        .padding(top = 4.dp, bottom = 6.dp),
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(
@@ -249,18 +284,19 @@ fun NowPlayingSheet(
                     )
                 }
 
-                // Big Artwork Visual pushed up in center
+                // Big Artwork Visual pushed up in center — full-bleed width so cover slides completely off-screen
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
+                        .weight(1f)
+                        .clipToBounds(),
                     contentAlignment = Alignment.Center
                 ) {
                     ArtworkImage(
                         model = coverModel,
                         contentDescription = track.title,
                         modifier = Modifier
-                            .fillMaxWidth(0.90f)
+                            .fillMaxWidth(0.84f)
                             .aspectRatio(1f)
                             .offset { IntOffset(artOffsetX.value.roundToInt(), 0) },
                         cornerRadius = 20.dp
@@ -268,7 +304,11 @@ fun NowPlayingSheet(
                 }
 
                 // Track Title + Artist + Fidelity Badge above controls
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                ) {
                     Text(
                         text = track.title,
                         color = TextPrimary,
@@ -331,15 +371,16 @@ fun NowPlayingSheet(
                                 totalY += dragAmount
                                 if (totalY > 0f) {
                                     scope.launch {
-                                        sheetOffsetY.snapTo((totalY * 0.65f).coerceIn(0f, maxSheetOffsetPx))
+                                        sheetOffsetY.snapTo(totalY.coerceIn(0f, screenHeightPx))
                                     }
                                 }
                             },
                             onDragEnd = {
                                 val dy = totalY
-                                scope.launch { sheetOffsetY.animateTo(0f, animationSpec = tween(180)) }
                                 if (dy >= verticalThresholdPx) {
-                                    onOpenAlbum(track.albumId)
+                                    animateDismissToAlbum(track.albumId)
+                                } else {
+                                    scope.launch { sheetOffsetY.animateTo(0f, animationSpec = tween(200)) }
                                 }
                             },
                             onDragCancel = {
@@ -347,7 +388,7 @@ fun NowPlayingSheet(
                             }
                         )
                     }
-                    .padding(vertical = 6.dp),
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -390,7 +431,8 @@ fun NowPlayingSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1f)
+                    .padding(horizontal = 20.dp),
                 contentAlignment = Alignment.Center
             ) {
                 if (activeTab == 1) {
@@ -413,6 +455,11 @@ fun NowPlayingSheet(
 
         // BOTTOM ONE-HAND ERGONOMIC CONTROLS ZONE:
         // Scrubber + Transport Controls + Mode Switcher (Artwork / Lyrics / Queue / Close) all within easy thumb reach!
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+        ) {
         Slider(
             value = sliderValue,
             onValueChange = {
@@ -455,7 +502,9 @@ fun NowPlayingSheet(
                     modifier = Modifier.size(24.dp)
                 )
             }
-            IconButton(onClick = { playerController.skipPrevious() }) {
+            IconButton(onClick = {
+                if (activeTab == 0) animateTrackSwitch(1) else playerController.skipPrevious()
+            }) {
                 Icon(Icons.Rounded.SkipPrevious, "Previous", tint = TextPrimary, modifier = Modifier.size(36.dp))
             }
             Box(
@@ -477,7 +526,9 @@ fun NowPlayingSheet(
                     )
                 }
             }
-            IconButton(onClick = { playerController.skipNext() }) {
+            IconButton(onClick = {
+                if (activeTab == 0) animateTrackSwitch(-1) else playerController.skipNext()
+            }) {
                 Icon(Icons.Rounded.SkipNext, "Next", tint = TextPrimary, modifier = Modifier.size(36.dp))
             }
             IconButton(onClick = { playerController.cycleRepeatMode() }) {
@@ -534,6 +585,7 @@ fun NowPlayingSheet(
         }
 
         Spacer(Modifier.height(4.dp))
+        }
     }
 }
 
