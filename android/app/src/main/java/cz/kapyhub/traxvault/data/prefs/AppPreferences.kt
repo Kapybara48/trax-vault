@@ -40,6 +40,9 @@ class AppPreferences(context: Context) {
     private val _repeatMode = MutableStateFlow(prefs.getInt(KEY_REPEAT_MODE, 0).coerceIn(0, 2))
     val repeatMode: StateFlow<Int> = _repeatMode.asStateFlow()
 
+    private val _pauseOnMute = MutableStateFlow(prefs.getBoolean(KEY_PAUSE_ON_MUTE, true))
+    val pauseOnMute: StateFlow<Boolean> = _pauseOnMute.asStateFlow()
+
     private val _lastSyncedAt = MutableStateFlow(prefs.getLong(KEY_LAST_SYNCED_AT, 0L))
     val lastSyncedAt: StateFlow<Long> = _lastSyncedAt.asStateFlow()
 
@@ -121,6 +124,11 @@ class AppPreferences(context: Context) {
         _repeatMode.value = clamped
     }
 
+    fun setPauseOnMute(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PAUSE_ON_MUTE, enabled).apply()
+        _pauseOnMute.value = enabled
+    }
+
     fun setDeviceName(name: String) {
         prefs.edit().putString(KEY_DEVICE_NAME, name.trim()).apply()
     }
@@ -164,6 +172,7 @@ class AppPreferences(context: Context) {
         private const val KEY_ALBUM_GRID_COLUMNS = "album_grid_columns"
         private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"
         private const val KEY_REPEAT_MODE = "repeat_mode"
+        private const val KEY_PAUSE_ON_MUTE = "pause_on_mute"
         private const val KEY_LAST_SYNCED_AT = "last_synced_at"
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_DEVICE_NAME = "device_name"

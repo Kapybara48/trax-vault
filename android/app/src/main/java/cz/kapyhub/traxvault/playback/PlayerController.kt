@@ -123,6 +123,21 @@ class PlayerController(
         val curVol = getCurrentMediaVolumeIndex()
         val prevVol = lastObservedMediaVolume
         lastObservedMediaVolume = curVol
+
+        // Sync real phone media volume changes to Live Sync so other devices never show a stale 100%
+        if (curVol != prevVol && syncClient.state.value.connected) {
+            syncClient.setDeviceVolume(
+                repository.prefs.deviceId,
+                getCurrentMediaVolumeFraction(),
+                applyLocally = false
+            )
+        }
+
+        if (!repository.prefs.pauseOnMute.value) {
+            pausedByMute = false
+            return
+        }
+
         if (curVol == 0 && prevVol > 0) {
             val controller = mediaController ?: return
             if (controller.isPlaying && !isInActiveLiveSync()) {
@@ -152,6 +167,7 @@ class PlayerController(
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val targetIdx = (vol.coerceIn(0f, 1f) * maxVol).roundToInt().coerceIn(0, maxVol)
+        lastObservedMediaVolume = targetIdx
         runCatching {
             am.setStreamVolume(AudioManager.STREAM_MUSIC, targetIdx, 0)
         }

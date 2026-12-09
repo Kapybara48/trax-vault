@@ -84,9 +84,6 @@ class SyncSseClient(
         eventSource = factory.newEventSource(request, object : EventSourceListener() {
             override fun onOpen(eventSource: EventSource, response: Response) {
                 _state.value = _state.value.copy(connected = true, connecting = false, error = null)
-                onConnectedReportVolume?.invoke()?.let { vol ->
-                    setDeviceVolume(prefs.deviceId, vol, applyLocally = false)
-                }
             }
 
             override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
@@ -157,6 +154,13 @@ class SyncSseClient(
                 publicRooms = parsedPublicRooms,
                 error = null
             )
+
+            // Report our real phone volume right after server sends welcome (avoids stale 100% default)
+            if (eventType == "welcome") {
+                onConnectedReportVolume?.invoke()?.let { vol ->
+                    setDeviceVolume(prefs.deviceId, vol, applyLocally = false)
+                }
+            }
 
             // Apply remote volume change if targeting this phone from another device
             if (eventType == "device_volume") {

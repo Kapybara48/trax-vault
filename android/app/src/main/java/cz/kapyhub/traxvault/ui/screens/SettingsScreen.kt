@@ -25,6 +25,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -36,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -74,6 +77,7 @@ fun SettingsScreen(
     val streamingQuality by repository.prefs.streamingQuality.collectAsState()
     val downloadQuality by repository.prefs.downloadQuality.collectAsState()
     val albumGridColumns by repository.prefs.albumGridColumns.collectAsState()
+    val pauseOnMute by repository.prefs.pauseOnMute.collectAsState()
     val isSyncing by repository.isSyncing.collectAsState()
     val downloadedTracks by repository.observeDownloadedTracks().collectAsState(initial = emptyList())
     val totalDownloadBytes by repository.observeTotalDownloadBytes().collectAsState(initial = 0L)
@@ -151,6 +155,40 @@ fun SettingsScreen(
                         )
                     )
                 }
+            }
+        }
+
+        // Playback Behavior Card
+        SettingsCard(title = "Playback") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Pause on Mute",
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "Pause when phone volume hits 0 and resume when turned back up (skipped during Live Sync).",
+                        color = TextSecondary,
+                        fontSize = 11.sp
+                    )
+                }
+                Switch(
+                    checked = pauseOnMute,
+                    onCheckedChange = { repository.prefs.setPauseOnMute(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = ObsidianBg,
+                        checkedTrackColor = EmeraldPrimary,
+                        uncheckedThumbColor = Color(0xFFD4D4D8),
+                        uncheckedTrackColor = Color(0xFF3F3F46),
+                        uncheckedBorderColor = Color(0xFF71717A)
+                    )
+                )
             }
         }
 

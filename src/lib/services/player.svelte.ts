@@ -495,6 +495,9 @@ class GlobalPlayer {
 					this.applyLocalAudioOutputMode(this.standaloneMode ? true : data.myAudioOutput, data.state);
 				}
 
+				// Report this browser's actual current volume to Live Sync so it never defaults to 100%
+				this.setRemoteDeviceVolume(this.deviceId, this.volume);
+
 				if (this.standaloneMode) {
 					if (this.currentTrack) {
 						this.broadcastPlaybackState(false);
