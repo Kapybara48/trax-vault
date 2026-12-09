@@ -1,7 +1,10 @@
 package cz.kapyhub.traxvault.playback
 
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
@@ -68,10 +71,27 @@ class PlayerController(
     private var lastMediaIndex: Int = -1
     private var userQueueCount: Int = 0
     private var isApplyingRemoteSync = false
+    private var lastObservedMediaVolume: Int = getCurrentMediaVolumeIndex()
+
+    private val volumeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action == "android.media.VOLUME_CHANGED_ACTION") {
+                handleMediaVolumeCheck()
+            }
+        }
+    }
 
     init {
         connectController()
         startPositionTicker()
+        runCatching {
+            ContextCompat.registerReceiver(
+                context.applicationContext,
+                volumeReceiver,
+                IntentFilter("android.media.VOLUME_CHANGED_ACTION"),
+                ContextCompat.RECEIVER_EXPORTED
+            )
+        }
         syncClient.onRemoteStateReceived = { remote ->
             scope.launch { applyRemoteSyncState(remote) }
         }
@@ -80,6 +100,33 @@ class PlayerController(
         }
         syncClient.onConnectedReportVolume = {
             getCurrentMediaVolumeFraction()
+        }
+    }
+
+    private fun getCurrentMediaVolumeIndex(): Int {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 1
+        return am.getStreamVolume(AudioManager.STREAM_MUSIC)
+    }
+
+    private fun isInActiveLiveSync(): Boolean {
+        val syncState = syncClient.state.value
+        val room = syncState.activeRoom ?: return false
+        if (!syncState.connected) return false
+        val myDevice = room.devices.find { it.deviceId == repository.prefs.deviceId }
+        if (myDevice == null || myDevice.isStandalone) return false
+        val activeSyncedDevices = room.devices.count { !it.isStandalone }
+        return activeSyncedDevices > 1 || room.type != "personal"
+    }
+
+    private fun handleMediaVolumeCheck() {
+        val curVol = getCurrentMediaVolumeIndex()
+        val prevVol = lastObservedMediaVolume
+        lastObservedMediaVolume = curVol
+        if (curVol == 0 && prevVol > 0) {
+            val controller = mediaController ?: return
+            if (controller.isPlaying && !isInActiveLiveSync()) {
+                controller.pause()
+            }
         }
     }
 
@@ -156,6 +203,7 @@ class PlayerController(
     private fun startPositionTicker() {
         scope.launch {
             while (isActive) {
+                handleMediaVolumeCheck()
                 val controller = mediaController
                 if (isRemoteCompanionMode()) {
                     val st = _state.value

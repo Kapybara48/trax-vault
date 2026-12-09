@@ -1,7 +1,7 @@
 package cz.kapyhub.traxvault.ui.components
 
 import android.widget.Toast
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,10 +54,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -542,25 +543,43 @@ fun TrackRowItem(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
-    val thresholdPx = with(density) { 68.dp.toPx() }
-    val maxSwipePx = with(density) { 112.dp.toPx() }
-    val offsetX = remember(track.id) { Animatable(0f) }
+    val thresholdPx = with(density) { 72.dp.toPx() }
+    val maxSwipePx = with(density) { 140.dp.toPx() }
+    var isDragging by remember(track.id) { mutableStateOf(false) }
+    var rawOffsetX by remember(track.id) { mutableFloatStateOf(0f) }
     var hapticFired by remember(track.id) { mutableStateOf(false) }
 
-    val pastThreshold = offsetX.value >= thresholdPx
+    val displayOffsetX by animateFloatAsState(
+        targetValue = if (isDragging) rawOffsetX else 0f,
+        animationSpec = tween(durationMillis = if (isDragging) 0 else 200),
+        label = "trackSwipeOffset"
+    )
+
+    DisposableEffect(track.id) {
+        onDispose {
+            isDragging = false
+            rawOffsetX = 0f
+            hapticFired = false
+        }
+    }
+
+    val pastThreshold = displayOffsetX >= thresholdPx
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .pointerInput(track.id) {
                 detectHorizontalDragGestures(
-                    onDragStart = { hapticFired = false },
+                    onDragStart = {
+                        isDragging = true
+                        rawOffsetX = 0f
+                        hapticFired = false
+                    },
                     onHorizontalDrag = { change, dragAmount ->
-                        val next = (offsetX.value + dragAmount).coerceIn(0f, maxSwipePx)
-                        if (next > 0f || offsetX.value > 0f) {
+                        val next = (rawOffsetX + dragAmount).coerceIn(0f, maxSwipePx)
+                        if (next > 0f || rawOffsetX > 0f) {
                             change.consume()
-                            scope.launch { offsetX.snapTo(next) }
+                            rawOffsetX = next
                             if (next >= thresholdPx && !hapticFired) {
                                 hapticFired = true
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -570,25 +589,25 @@ fun TrackRowItem(
                         }
                     },
                     onDragEnd = {
-                        val shouldQueue = offsetX.value >= thresholdPx
-                        scope.launch {
-                            offsetX.animateTo(0f, animationSpec = tween(durationMillis = 180))
-                        }
+                        val shouldQueue = rawOffsetX >= thresholdPx
+                        isDragging = false
+                        rawOffsetX = 0f
+                        hapticFired = false
                         if (shouldQueue) {
                             onAddToQueue()
                             Toast.makeText(context, "Added to queue: ${track.title}", Toast.LENGTH_SHORT).show()
                         }
                     },
                     onDragCancel = {
-                        scope.launch {
-                            offsetX.animateTo(0f, animationSpec = tween(durationMillis = 180))
-                        }
+                        isDragging = false
+                        rawOffsetX = 0f
+                        hapticFired = false
                     }
                 )
             }
     ) {
         // Revealed background when swiping right to add to queue
-        if (offsetX.value > 2f) {
+        if (displayOffsetX > 2f) {
             Row(
                 modifier = Modifier
                     .matchParentSize()
@@ -615,7 +634,7 @@ fun TrackRowItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .offset { IntOffset(displayOffsetX.roundToInt(), 0) }
                 .background(if (isCurrent) EmeraldSurfaceTint else ObsidianBg)
                 .clickable(onClick = onClick)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
