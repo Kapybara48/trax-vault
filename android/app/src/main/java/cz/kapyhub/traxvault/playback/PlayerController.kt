@@ -72,6 +72,7 @@ class PlayerController(
     private var userQueueCount: Int = 0
     private var isApplyingRemoteSync = false
     private var lastObservedMediaVolume: Int = getCurrentMediaVolumeIndex()
+    private var pausedByMute: Boolean = false
 
     private val volumeReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -125,7 +126,17 @@ class PlayerController(
         if (curVol == 0 && prevVol > 0) {
             val controller = mediaController ?: return
             if (controller.isPlaying && !isInActiveLiveSync()) {
+                pausedByMute = true
                 controller.pause()
+            }
+        } else if (curVol > 0 && prevVol == 0 && pausedByMute) {
+            pausedByMute = false
+            val controller = mediaController ?: return
+            if (!controller.isPlaying && !isInActiveLiveSync() && controller.mediaItemCount > 0) {
+                if (controller.playbackState == Player.STATE_IDLE) {
+                    controller.prepare()
+                }
+                controller.play()
             }
         }
     }
@@ -282,6 +293,7 @@ class PlayerController(
 
     fun playTracks(tracks: List<TrackEntity>, startIndex: Int = 0, shuffle: Boolean? = null) {
         if (tracks.isEmpty()) return
+        pausedByMute = false
         scope.launch {
             val controller = mediaController ?: return@launch
             val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
@@ -415,6 +427,7 @@ class PlayerController(
 
     fun togglePlayPause() {
         val controller = mediaController ?: return
+        pausedByMute = false
         if (isRemoteCompanionMode()) {
             val st = _state.value
             val nextPlaying = !st.isPlaying
@@ -533,6 +546,7 @@ class PlayerController(
 
     fun stopAndClear() {
         val controller = mediaController ?: return
+        pausedByMute = false
         controller.pause()
         controller.stop()
         controller.clearMediaItems()
