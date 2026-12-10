@@ -138,7 +138,7 @@ fun AlbumDetailScreen(
 
                     Spacer(Modifier.height(8.dp))
                     ArtworkImage(
-                        model = repository.resolveCoverModel(album?.coverUrl, localCover),
+                        model = repository.resolveAlbumCoverModel(albumId, album?.coverUrl, localCover),
                         contentDescription = album?.title,
                         modifier = Modifier.size(210.dp),
                         cornerRadius = 16.dp

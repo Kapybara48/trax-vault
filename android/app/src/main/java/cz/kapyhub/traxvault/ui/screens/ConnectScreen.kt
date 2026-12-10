@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Public
@@ -30,9 +31,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,11 +106,13 @@ private fun Modifier.autofill(
 @Composable
 fun ConnectScreen(
     repository: TraxRepository,
-    onConnected: () -> Unit
+    onConnected: () -> Unit,
+    onEnterOfflineMode: () -> Unit
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
+    val downloadedTracks by repository.observeDownloadedTracks().collectAsState(initial = emptyList())
     var serverUrl by remember { mutableStateOf(repository.prefs.serverUrl.value) }
     var username by remember { mutableStateOf(repository.prefs.username.value) }
     var password by remember { mutableStateOf("") }
@@ -341,6 +346,31 @@ fun ConnectScreen(
                         text = if (requiresLogin) "Sign In & Sync Library" else "Connect to Server",
                         color = ObsidianBg,
                         fontWeight = FontWeight.Bold
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onEnterOfflineMode,
+                    enabled = !isLoading,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudOff,
+                        contentDescription = null,
+                        tint = EmeraldBright,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (downloadedTracks.isNotEmpty()) {
+                            "Enter Offline Mode (${downloadedTracks.size} tracks)"
+                        } else {
+                            "Enter Offline Mode"
+                        },
+                        color = TextPrimary,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }

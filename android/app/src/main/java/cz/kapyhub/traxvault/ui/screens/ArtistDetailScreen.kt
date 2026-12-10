@@ -105,7 +105,12 @@ fun ArtistDetailScreen(
                     }
                 }
                 ArtworkImage(
-                    model = repository.resolveCoverModel(artist?.avatarUrl ?: artist?.coverUrl),
+                    model = repository.resolveArtistAvatarModel(
+                        artistName = artistName,
+                        avatarUrl = artist?.avatarUrl,
+                        fallbackCoverUrl = artist?.coverUrl,
+                        fallbackAlbumIds = albums.map { it.id }
+                    ),
                     contentDescription = artistName,
                     modifier = Modifier.size(130.dp),
                     cornerRadius = 65.dp
@@ -156,7 +161,7 @@ fun ArtistDetailScreen(
                                 .clickable { onOpenAlbum(album.id) }
                         ) {
                             ArtworkImage(
-                                model = repository.resolveCoverModel(album.coverUrl),
+                                model = repository.resolveAlbumCoverModel(album.id, album.coverUrl),
                                 contentDescription = album.title,
                                 modifier = Modifier.size(130.dp),
                                 cornerRadius = 10.dp

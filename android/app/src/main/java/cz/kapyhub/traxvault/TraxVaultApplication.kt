@@ -35,7 +35,7 @@ class TraxVaultApplication : Application(), ImageLoaderFactory {
         prefs = AppPreferences(this)
         database = TraxDatabase.getInstance(this)
         apiClient = TraxApiClient(prefs)
-        repository = TraxRepository(database.traxDao(), apiClient, prefs)
+        repository = TraxRepository(this, database.traxDao(), apiClient, prefs)
         downloadManager = OfflineDownloadManager(this, database.traxDao(), apiClient, prefs)
         syncClient = SyncSseClient(prefs, apiClient)
         playerController = PlayerController(this, repository, syncClient)

@@ -81,7 +81,8 @@ fun LibraryScreen(
     downloadManager: OfflineDownloadManager,
     onOpenAlbum: (Int) -> Unit,
     onOpenArtist: (String) -> Unit,
-    onOpenPlaylist: (Int) -> Unit
+    onOpenPlaylist: (Int) -> Unit,
+    initialOfflineOnly: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
     val albums by repository.observeAlbums().collectAsState(initial = emptyList())
@@ -100,7 +101,7 @@ fun LibraryScreen(
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0=Albums, 1=Artists, 2=Playlists
     var isGridView by remember { mutableStateOf(true) }
-    var offlineOnly by remember { mutableStateOf(false) }
+    var offlineOnly by remember(initialOfflineOnly) { mutableStateOf(initialOfflineOnly) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
 
     val filteredAlbums = remember(albums, offlineOnly, downloadedByAlbum) {
@@ -230,7 +231,7 @@ fun LibraryScreen(
                             items(filteredAlbums, key = { it.id }) { album ->
                                 AlbumGridCard(
                                     album = album,
-                                    coverModel = repository.resolveCoverModel(album.coverUrl, localCoverByAlbum[album.id]),
+                                    coverModel = repository.resolveAlbumCoverModel(album.id, album.coverUrl, localCoverByAlbum[album.id]),
                                     compact = albumGridColumns >= 3,
                                     onClick = { onOpenAlbum(album.id) }
                                 )
@@ -244,7 +245,7 @@ fun LibraryScreen(
                             items(filteredAlbums, key = { it.id }) { album ->
                                 AlbumListRow(
                                     album = album,
-                                    coverModel = repository.resolveCoverModel(album.coverUrl, localCoverByAlbum[album.id]),
+                                    coverModel = repository.resolveAlbumCoverModel(album.id, album.coverUrl, localCoverByAlbum[album.id]),
                                     onClick = { onOpenAlbum(album.id) }
                                 )
                             }
@@ -258,9 +259,17 @@ fun LibraryScreen(
                     } else {
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
                             items(artists, key = { it.name }) { artist ->
+                                val artistAlbumIds = remember(albums, artist.name) {
+                                    albums.filter { it.artist.equals(artist.name, ignoreCase = true) }.map { it.id }
+                                }
                                 ArtistRow(
                                     artist = artist,
-                                    avatarModel = repository.resolveCoverModel(artist.avatarUrl ?: artist.coverUrl),
+                                    avatarModel = repository.resolveArtistAvatarModel(
+                                        artistName = artist.name,
+                                        avatarUrl = artist.avatarUrl,
+                                        fallbackCoverUrl = artist.coverUrl,
+                                        fallbackAlbumIds = artistAlbumIds
+                                    ),
                                     onClick = { onOpenArtist(artist.name) }
                                 )
                             }

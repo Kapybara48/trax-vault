@@ -1,5 +1,8 @@
 package cz.kapyhub.traxvault.data.repository
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import cz.kapyhub.traxvault.data.local.AlbumEntity
 import cz.kapyhub.traxvault.data.local.ArtistEntity
 import cz.kapyhub.traxvault.data.local.DownloadedTrackEntity
@@ -10,17 +13,27 @@ import cz.kapyhub.traxvault.data.local.TraxDao
 import cz.kapyhub.traxvault.data.prefs.AppPreferences
 import cz.kapyhub.traxvault.data.remote.LyricsResponse
 import cz.kapyhub.traxvault.data.remote.TraxApiClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import okhttp3.Request
 import java.io.File
+import java.io.FileOutputStream
 
 class TraxRepository(
+    private val context: Context,
     private val dao: TraxDao,
     val api: TraxApiClient,
     val prefs: AppPreferences
 ) {
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val coverDir: File = File(context.filesDir, "offline_covers").apply { mkdirs() }
+
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
@@ -137,6 +150,17 @@ class TraxRepository(
                 )
                 prefs.updateServerVersion(catalog.serverVersion)
                 prefs.updateLastSyncedAt(System.currentTimeMillis())
+
+                // Cache artist avatars to persistent local storage in background so they display offline
+                ioScope.launch {
+                    artistEntities.forEach { artist ->
+                        val url = artist.avatarUrl?.takeIf { it.isNotBlank() }
+                            ?: artist.coverUrl?.takeIf { it.isNotBlank() }
+                        if (url != null) {
+                            cacheArtistAvatarSync(artist.name, url)
+                        }
+                    }
+                }
             }.onFailure { err ->
                 _lastSyncError.value = err.message ?: "Offline"
             }
@@ -160,6 +184,29 @@ class TraxRepository(
         return "" to null
     }
 
+    fun isOnWifiOrEthernet(): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        val network = cm.activeNetwork ?: return true
+        val caps = cm.getNetworkCapabilities(network) ?: return true
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        ) {
+            return true
+        }
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
+            return false
+        }
+        return true
+    }
+
+    fun getActiveStreamingQuality(): Pair<String, String> {
+        return if (isOnWifiOrEthernet()) {
+            "Wi-Fi" to prefs.streamingQuality.value
+        } else {
+            "Mobile Data" to prefs.mobileStreamingQuality.value
+        }
+    }
+
     suspend fun resolveAudioUri(track: TrackEntity): Pair<String, Boolean> {
         val downloaded = dao.getDownloadedTrack(track.id)
         if (downloaded != null) {
@@ -168,7 +215,8 @@ class TraxRepository(
                 return file.toURI().toString() to true
             }
         }
-        val streamUrl = api.buildAudioStreamUrl(track.id, prefs.streamingQuality.value, download = false)
+        val (_, quality) = getActiveStreamingQuality()
+        val streamUrl = api.buildAudioStreamUrl(track.id, quality, download = false)
         return streamUrl to false
     }
 
@@ -178,6 +226,68 @@ class TraxRepository(
             if (file.exists() && file.length() > 0) return file
         }
         return api.resolveFullUrl(coverUrl)
+    }
+
+    fun resolveAlbumCoverModel(albumId: Int, coverUrl: String?, localCoverPath: String? = null): Any? {
+        if (!localCoverPath.isNullOrBlank()) {
+            val file = File(localCoverPath)
+            if (file.exists() && file.length() > 0) return file
+        }
+        val cachedAlbumCover = File(coverDir, "album_$albumId.jpg")
+        if (cachedAlbumCover.exists() && cachedAlbumCover.length() > 100) {
+            return cachedAlbumCover
+        }
+        return api.resolveFullUrl(coverUrl)
+    }
+
+    private fun artistAvatarFile(artistName: String): File {
+        val hash = artistName.trim().lowercase().hashCode().toUInt().toString(16)
+        return File(coverDir, "artist_$hash.jpg")
+    }
+
+    private fun cacheArtistAvatarSync(artistName: String, rawUrl: String) {
+        val target = artistAvatarFile(artistName)
+        if (target.exists() && target.length() > 100) return
+        val fullUrl = api.resolveFullUrl(rawUrl) ?: return
+        runCatching {
+            val req = Request.Builder().url(fullUrl).get().build()
+            api.okHttpClient.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val tmp = File(coverDir, "${target.name}.part")
+                    resp.body?.byteStream()?.use { inp ->
+                        FileOutputStream(tmp).use { out -> inp.copyTo(out) }
+                    }
+                    if (tmp.length() > 100) {
+                        if (target.exists()) target.delete()
+                        if (!tmp.renameTo(target)) {
+                            tmp.copyTo(target, overwrite = true)
+                            tmp.delete()
+                        }
+                    } else {
+                        tmp.delete()
+                    }
+                }
+            }
+        }
+    }
+
+    fun resolveArtistAvatarModel(
+        artistName: String,
+        avatarUrl: String?,
+        fallbackCoverUrl: String? = null,
+        fallbackAlbumIds: List<Int> = emptyList()
+    ): Any? {
+        val avatarFile = artistAvatarFile(artistName)
+        if (avatarFile.exists() && avatarFile.length() > 100) {
+            return avatarFile
+        }
+        for (albumId in fallbackAlbumIds) {
+            val albumFile = File(coverDir, "album_$albumId.jpg")
+            if (albumFile.exists() && albumFile.length() > 100) {
+                return albumFile
+            }
+        }
+        return api.resolveFullUrl(avatarUrl ?: fallbackCoverUrl)
     }
 
     // Playlist mutations (mutate on server then refresh catalog)

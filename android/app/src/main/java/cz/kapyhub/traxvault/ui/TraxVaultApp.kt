@@ -64,19 +64,28 @@ import cz.kapyhub.traxvault.ui.theme.TraxVaultTheme
 fun TraxVaultApp(app: TraxVaultApplication) {
     TraxVaultTheme {
         var isConfigured by remember { mutableStateOf(app.prefs.isConfigured()) }
+        var isOfflineMode by remember { mutableStateOf(false) }
 
-        if (!isConfigured) {
+        if (!isConfigured && !isOfflineMode) {
             ConnectScreen(
                 repository = app.repository,
-                onConnected = { isConfigured = true }
+                onConnected = {
+                    isOfflineMode = false
+                    isConfigured = true
+                },
+                onEnterOfflineMode = {
+                    isOfflineMode = true
+                }
             )
             return@TraxVaultTheme
         }
 
-        // Background catalog sync & automatic Live Sync connection on launch (matches Web behavior)
-        LaunchedEffect(Unit) {
-            app.syncClient.connect()
-            app.repository.syncCatalog()
+        // Background catalog sync & automatic Live Sync connection on launch (only when signed in)
+        LaunchedEffect(isConfigured) {
+            if (isConfigured) {
+                app.syncClient.connect()
+                app.repository.syncCatalog()
+            }
         }
 
         val navController = rememberNavController()
@@ -109,7 +118,7 @@ fun TraxVaultApp(app: TraxVaultApplication) {
             if (tr == null) null
             else {
                 val localCover = downloadedTracks.firstOrNull { it.trackId == tr.id }?.localCoverPath
-                app.repository.resolveCoverModel(tr.albumCoverUrl, localCover)
+                app.repository.resolveAlbumCoverModel(tr.albumId, tr.albumCoverUrl, localCover)
             }
         }
 
@@ -179,7 +188,8 @@ fun TraxVaultApp(app: TraxVaultApplication) {
                             downloadManager = app.downloadManager,
                             onOpenAlbum = { id -> navController.navigate("album/$id") },
                             onOpenArtist = { name -> navController.navigate("artist/${Uri.encode(name)}") },
-                            onOpenPlaylist = { id -> navController.navigate("playlist/$id") }
+                            onOpenPlaylist = { id -> navController.navigate("playlist/$id") },
+                            initialOfflineOnly = !isConfigured
                         )
                     }
                     composable("search") {
@@ -204,8 +214,10 @@ fun TraxVaultApp(app: TraxVaultApplication) {
                             downloadManager = app.downloadManager,
                             playerController = app.playerController,
                             onOpenDownloadsManager = { showDownloadsSheet = true },
+                            isOfflineMode = !isConfigured,
                             onSignOut = {
                                 app.syncClient.disconnect()
+                                isOfflineMode = false
                                 isConfigured = false
                             }
                         )

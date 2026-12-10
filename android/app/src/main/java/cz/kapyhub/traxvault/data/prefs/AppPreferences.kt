@@ -28,6 +28,9 @@ class AppPreferences(context: Context) {
     private val _streamingQuality = MutableStateFlow(prefs.getString(KEY_STREAMING_QUALITY, "original") ?: "original")
     val streamingQuality: StateFlow<String> = _streamingQuality.asStateFlow()
 
+    private val _mobileStreamingQuality = MutableStateFlow(prefs.getString(KEY_MOBILE_STREAMING_QUALITY, "192") ?: "192")
+    val mobileStreamingQuality: StateFlow<String> = _mobileStreamingQuality.asStateFlow()
+
     private val _downloadQuality = MutableStateFlow(prefs.getString(KEY_DOWNLOAD_QUALITY, "original") ?: "original")
     val downloadQuality: StateFlow<String> = _downloadQuality.asStateFlow()
 
@@ -102,6 +105,11 @@ class AppPreferences(context: Context) {
         _streamingQuality.value = quality
     }
 
+    fun setMobileStreamingQuality(quality: String) {
+        prefs.edit().putString(KEY_MOBILE_STREAMING_QUALITY, quality).apply()
+        _mobileStreamingQuality.value = quality
+    }
+
     fun setDownloadQuality(quality: String) {
         prefs.edit().putString(KEY_DOWNLOAD_QUALITY, quality).apply()
         _downloadQuality.value = quality
@@ -168,6 +176,7 @@ class AppPreferences(context: Context) {
         private const val KEY_AUTH_DISABLED = "auth_disabled"
         private const val KEY_SERVER_VERSION = "server_version"
         private const val KEY_STREAMING_QUALITY = "streaming_quality"
+        private const val KEY_MOBILE_STREAMING_QUALITY = "mobile_streaming_quality"
         private const val KEY_DOWNLOAD_QUALITY = "download_quality"
         private const val KEY_ALBUM_GRID_COLUMNS = "album_grid_columns"
         private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"

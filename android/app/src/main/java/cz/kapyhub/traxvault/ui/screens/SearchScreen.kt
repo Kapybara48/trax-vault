@@ -139,7 +139,11 @@ fun SearchScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             ArtworkImage(
-                                model = repository.resolveCoverModel(artist.avatarUrl ?: artist.coverUrl),
+                                model = repository.resolveArtistAvatarModel(
+                                    artistName = artist.name,
+                                    avatarUrl = artist.avatarUrl,
+                                    fallbackCoverUrl = artist.coverUrl
+                                ),
                                 contentDescription = artist.name,
                                 modifier = Modifier.size(44.dp),
                                 cornerRadius = 22.dp
@@ -164,7 +168,7 @@ fun SearchScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             ArtworkImage(
-                                model = repository.resolveCoverModel(album.coverUrl),
+                                model = repository.resolveAlbumCoverModel(album.id, album.coverUrl),
                                 contentDescription = album.title,
                                 modifier = Modifier.size(48.dp),
                                 cornerRadius = 8.dp

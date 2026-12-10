@@ -67,7 +67,8 @@ fun SettingsScreen(
     downloadManager: OfflineDownloadManager,
     playerController: PlayerController,
     onOpenDownloadsManager: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    isOfflineMode: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -75,12 +76,16 @@ fun SettingsScreen(
     val username by repository.prefs.username.collectAsState()
     val serverVersion by repository.prefs.serverVersion.collectAsState()
     val streamingQuality by repository.prefs.streamingQuality.collectAsState()
+    val mobileStreamingQuality by repository.prefs.mobileStreamingQuality.collectAsState()
     val downloadQuality by repository.prefs.downloadQuality.collectAsState()
     val albumGridColumns by repository.prefs.albumGridColumns.collectAsState()
     val pauseOnMute by repository.prefs.pauseOnMute.collectAsState()
     val isSyncing by repository.isSyncing.collectAsState()
     val downloadedTracks by repository.observeDownloadedTracks().collectAsState(initial = emptyList())
     val totalDownloadBytes by repository.observeTotalDownloadBytes().collectAsState(initial = 0L)
+    val (activeNetLabel, activeQualValue) = remember(streamingQuality, mobileStreamingQuality) {
+        repository.getActiveStreamingQuality()
+    }
 
     val qualityOptions = listOf(
         "original" to "Original",
@@ -192,18 +197,38 @@ fun SettingsScreen(
             }
         }
 
-        // Streaming Quality Card
+        // Streaming Quality Card (Wi-Fi vs Mobile Data)
         SettingsCard(title = "Streaming Audio Quality") {
+            val activeLabel = qualityOptions.firstOrNull { it.first == activeQualValue }?.second ?: activeQualValue
             Text(
-                "Lower bitrates save mobile data and load faster on slow connections.",
+                "Choose separate bitrates for Wi-Fi and Mobile Data. Active now: $activeNetLabel ($activeLabel)",
                 color = TextSecondary,
                 fontSize = 11.sp
             )
+            Spacer(Modifier.height(4.dp))
+            Text("Wi-Fi Quality", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 qualityOptions.forEach { (value, label) ->
                     FilterChip(
                         selected = streamingQuality == value,
                         onClick = { repository.prefs.setStreamingQuality(value) },
+                        label = { Text(label, fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = EmeraldDark,
+                            selectedLabelColor = EmeraldBright,
+                            containerColor = ObsidianBg,
+                            labelColor = TextSecondary
+                        )
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text("Mobile Data Quality", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                qualityOptions.forEach { (value, label) ->
+                    FilterChip(
+                        selected = mobileStreamingQuality == value,
+                        onClick = { repository.prefs.setMobileStreamingQuality(value) },
                         label = { Text(label, fontSize = 11.sp) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = EmeraldDark,
@@ -275,17 +300,27 @@ fun SettingsScreen(
             }
         }
 
-        // Sign Out / Switch Server
-        OutlinedButton(
-            onClick = {
-                playerController.stopAndClear()
-                repository.prefs.clearAll()
-                onSignOut()
-            },
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = RoseError)
-        ) {
-            Text("Switch Server / Sign Out", fontWeight = FontWeight.Bold)
+        // Sign Out / Switch Server (or Connect when in Offline Mode)
+        if (isOfflineMode) {
+            Button(
+                onClick = { onSignOut() },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+            ) {
+                Text("Connect / Sign In to Server", color = ObsidianBg, fontWeight = FontWeight.Bold)
+            }
+        } else {
+            OutlinedButton(
+                onClick = {
+                    playerController.stopAndClear()
+                    repository.prefs.clearAll()
+                    onSignOut()
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = RoseError)
+            ) {
+                Text("Switch Server / Sign Out", fontWeight = FontWeight.Bold)
+            }
         }
 
         Spacer(Modifier.height(24.dp))
