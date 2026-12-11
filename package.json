@@ -1,7 +1,7 @@
 {
 	"name": "trax-vault",
 	"private": true,
-	"version": "1.8.21",
+	"version": "1.8.23",
 	"type": "module",
 	"scripts": {
 		"dev": "vite dev",

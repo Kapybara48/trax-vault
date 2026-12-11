@@ -61,6 +61,7 @@
 	import { offlineStorage } from '$lib/services/offline.svelte.js';
 
 	let { data }: { data: PageData } = $props();
+	const isAdmin = $derived(Boolean(data.authDisabled || data.user?.role === 'admin'));
 
 	// Local data collections (kept reactively synced when SvelteKit reloads page data)
 	let albums = $state<PlayerAlbum[]>([...data.albums]);
@@ -2675,15 +2676,18 @@
 								</div>
 							</div>
 						</div>
-						<a
-							href="/settings"
-							class="p-2 rounded-lg bg-neutral-800/80 hover:bg-neutral-700 text-neutral-300 hover:text-white transition cursor-pointer shrink-0"
-							title="Open Full Settings"
-						>
-							<Settings class="w-4 h-4" />
-						</a>
+						{#if isAdmin}
+							<a
+								href="/settings"
+								class="p-2 rounded-lg bg-neutral-800/80 hover:bg-neutral-700 text-neutral-300 hover:text-white transition cursor-pointer shrink-0"
+								title="Open Full Settings"
+							>
+								<Settings class="w-4 h-4" />
+							</a>
+						{/if}
 					</div>
 
+					{#if isAdmin}
 					<!-- Mobile Experience Mode Card (Requested by user) -->
 					<div class="p-4 rounded-xl bg-neutral-950/70 border border-neutral-800/80 space-y-3 shadow-md">
 						<div class="flex items-center gap-2 border-b border-neutral-800/60 pb-2.5">
@@ -2807,6 +2811,7 @@
 							</div>
 						{/if}
 					</div>
+					{/if}
 
 					<!-- Streaming Quality Preferences -->
 					<div class="p-4 rounded-xl bg-neutral-950/70 border border-neutral-800/80 space-y-3 shadow-md">
@@ -2859,27 +2864,29 @@
 
 					<!-- Links & Shortcuts -->
 					<div class="p-2 rounded-xl bg-neutral-950/70 border border-neutral-800/80 space-y-1 shadow-md">
-						<a
-							href="/settings"
-							class="w-full flex items-center justify-between p-2.5 rounded-lg hover:bg-neutral-800/60 text-xs font-semibold text-neutral-300 hover:text-white transition"
-						>
-							<div class="flex items-center gap-2.5">
-								<Shield class="w-4 h-4 text-emerald-400" />
-								<span>Account & Password Settings</span>
-							</div>
-							<ExternalLink class="w-3.5 h-3.5 text-neutral-500" />
-						</a>
+						{#if isAdmin}
+							<a
+								href="/settings"
+								class="w-full flex items-center justify-between p-2.5 rounded-lg hover:bg-neutral-800/60 text-xs font-semibold text-neutral-300 hover:text-white transition"
+							>
+								<div class="flex items-center gap-2.5">
+									<Shield class="w-4 h-4 text-emerald-400" />
+									<span>Account & Password Settings</span>
+								</div>
+								<ExternalLink class="w-3.5 h-3.5 text-neutral-500" />
+							</a>
 
-						<a
-							href="/settings?tab=subsonic"
-							class="w-full flex items-center justify-between p-2.5 rounded-lg hover:bg-neutral-800/60 text-xs font-semibold text-neutral-300 hover:text-white transition"
-						>
-							<div class="flex items-center gap-2.5">
-								<Radio class="w-4 h-4 text-purple-400" />
-								<span>Subsonic & Mobile Apps (Symfonium/Feishin)</span>
-							</div>
-							<ExternalLink class="w-3.5 h-3.5 text-neutral-500" />
-						</a>
+							<a
+								href="/settings?tab=subsonic"
+								class="w-full flex items-center justify-between p-2.5 rounded-lg hover:bg-neutral-800/60 text-xs font-semibold text-neutral-300 hover:text-white transition"
+							>
+								<div class="flex items-center gap-2.5">
+									<Radio class="w-4 h-4 text-purple-400" />
+									<span>Subsonic & Mobile Apps (Symfonium/Feishin)</span>
+								</div>
+								<ExternalLink class="w-3.5 h-3.5 text-neutral-500" />
+							</a>
+						{/if}
 
 						<button
 							type="button"
@@ -3536,7 +3543,7 @@
 					</div>
 
 					<div class="flex items-center gap-2">
-						{#if player.currentTrack && lyricsLines.length > 0}
+						{#if isAdmin && player.currentTrack && lyricsLines.length > 0}
 							<a
 								href="/lrc-maker?trackId={player.currentTrack.id}"
 								class="text-[11px] font-semibold text-neutral-400 hover:text-emerald-300 px-2 py-1 rounded-lg hover:bg-neutral-800/60 transition"
@@ -3627,7 +3634,7 @@
 							<div class="flex-1 flex flex-col items-center justify-center text-center p-6 text-neutral-500 space-y-3">
 								<Mic class="w-10 h-10 opacity-30" />
 								<p class="text-xs">No lyrics found for this song.</p>
-								{#if player.currentTrack}
+								{#if isAdmin && player.currentTrack}
 									<a
 										href="/lrc-maker?trackId={player.currentTrack.id}"
 										class="px-3 py-1.5 rounded-lg bg-emerald-600/20 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-600/30 text-xs font-semibold transition"
@@ -3785,15 +3792,17 @@
 									<span class="hidden sm:inline">Shuffle</span>
 								</button>
 
-								<!-- Open in Album Details -->
-								<a
-									href="/album/{selectedAlbum.id}"
-									class="p-1 sm:p-1.5 rounded-xl bg-neutral-800/80 border border-neutral-700/70 text-neutral-300 hover:text-white hover:bg-neutral-700 text-xs font-semibold transition flex items-center gap-1"
-									title="View Album Details & Fixer Rules"
-								>
-									<ExternalLink class="w-3.5 h-3.5" />
-									<span class="hidden sm:inline">Details</span>
-								</a>
+								<!-- Open in Album Details (Admins only) -->
+								{#if isAdmin}
+									<a
+										href="/album/{selectedAlbum.id}"
+										class="p-1 sm:p-1.5 rounded-xl bg-neutral-800/80 border border-neutral-700/70 text-neutral-300 hover:text-white hover:bg-neutral-700 text-xs font-semibold transition flex items-center gap-1"
+										title="View Album Details & Fixer Rules"
+									>
+										<ExternalLink class="w-3.5 h-3.5" />
+										<span class="hidden sm:inline">Details</span>
+									</a>
+								{/if}
 
 								<!-- Add Album to Playlist -->
 								<button
@@ -4406,13 +4415,22 @@
 											<!-- Album Title Link -->
 											<td class="hidden md:table-cell pr-3">
 												{#if track.album_id}
-													<a
-														href="/album/{track.album_id}"
-														class="text-neutral-400 hover:text-emerald-400 hover:underline truncate block"
-														title={track.album_title || 'Album'}
-													>
-														{track.album_title || 'Album'}
-													</a>
+													{#if isAdmin}
+														<a
+															href="/album/{track.album_id}"
+															class="text-neutral-400 hover:text-emerald-400 hover:underline truncate block"
+															title={track.album_title || 'Album'}
+														>
+															{track.album_title || 'Album'}
+														</a>
+													{:else}
+														<span
+															class="text-neutral-400 truncate block"
+															title={track.album_title || 'Album'}
+														>
+															{track.album_title || 'Album'}
+														</span>
+													{/if}
 												{:else}
 													<span class="text-neutral-500">&mdash;</span>
 												{/if}

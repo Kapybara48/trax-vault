@@ -12,7 +12,8 @@ import {
 
 export const load: PageServerLoad = async ({ locals }) => {
 	if (isAuthDisabled() || locals.user) {
-		throw redirect(303, '/');
+		const isAdmin = isAuthDisabled() || locals.user?.role === 'admin';
+		throw redirect(303, isAdmin ? '/' : '/player');
 	}
 
 	const usersExist = hasAnyUser();
@@ -50,6 +51,6 @@ export const actions: Actions = {
 		const sessionId = createSession(user.id);
 		cookies.set(SESSION_COOKIE_NAME, sessionId, getSessionCookieOptions(url));
 
-		throw redirect(303, redirectTo);
+		throw redirect(303, user.role === 'admin' ? redirectTo : '/player');
 	}
 };

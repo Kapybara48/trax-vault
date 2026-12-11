@@ -37,6 +37,49 @@ setTimeout(() => {
 	scanLibraryDirectory().catch((err) => console.warn('Startup library scanner warm-up error:', err));
 }, 2000);
 
+function isNonAdminAllowedApi(path: string, method: string): boolean {
+	const m = method.toUpperCase();
+	const isReadOnly = m === 'GET' || m === 'HEAD';
+
+	// Auth endpoints (logout, status, change own password)
+	if (
+		path === '/api/auth/logout' ||
+		path === '/api/auth/status' ||
+		path === '/api/auth/change-password'
+	) {
+		return true;
+	}
+
+	// Mobile catalog, Live Sync, Playlists, APK download
+	if (
+		(path === '/api/mobile/catalog' && isReadOnly) ||
+		path === '/api/sync' ||
+		path === '/api/sync/stream' ||
+		path === '/api/playlists' ||
+		path.startsWith('/api/playlists/') ||
+		(path === '/api/apk' && isReadOnly)
+	) {
+		return true;
+	}
+
+	// Read-only audio streaming, lyrics, track metadata, covers, albums, artist info/avatars
+	if (isReadOnly) {
+		if (
+			/^\/api\/tracks\/\d+(\/audio|\/lyrics)?$/.test(path) ||
+			path === '/api/library/cover' ||
+			/^\/api\/albums(\/\d+)?$/.test(path) ||
+			(/^\/api\/artists\/[^/]+(\/avatar)?$/.test(path) &&
+				!path.startsWith('/api/artists/enrich-all') &&
+				!path.startsWith('/api/artists/refresh') &&
+				!path.startsWith('/api/artists/search'))
+		) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
 export async function handle({
 	event,
 	resolve
@@ -109,9 +152,26 @@ export async function handle({
 
 	// If user is logged in
 	if (user) {
+		const isAdmin = user.role === 'admin';
+
 		if (path === '/login' || path === '/setup' || path === '/register') {
-			throw redirect(303, '/');
+			throw redirect(303, isAdmin ? '/' : '/player');
 		}
+
+		// Non-admin users can ONLY access /player and player-related API endpoints
+		if (!isAdmin) {
+			if (path.startsWith('/api/')) {
+				if (!isNonAdminAllowedApi(path, event.request.method)) {
+					return json({ error: 'Forbidden. Admin access required.' }, { status: 403 });
+				}
+			} else {
+				const isPlayerRoute = path === '/player' || path.startsWith('/player/');
+				if (!isPlayerRoute) {
+					throw redirect(303, '/player');
+				}
+			}
+		}
+
 		const response = await resolve(event);
 		if (event.isDataRequest || path.endsWith('/__data.json')) {
 			response.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
