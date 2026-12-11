@@ -52,6 +52,7 @@ import cz.kapyhub.traxvault.ui.screens.NowPlayingSheet
 import cz.kapyhub.traxvault.ui.screens.PlaylistDetailScreen
 import cz.kapyhub.traxvault.ui.screens.SearchScreen
 import cz.kapyhub.traxvault.ui.screens.SettingsScreen
+import cz.kapyhub.traxvault.ui.screens.StatsScreen
 import cz.kapyhub.traxvault.ui.screens.SyncScreen
 import cz.kapyhub.traxvault.ui.theme.EmeraldBright
 import cz.kapyhub.traxvault.ui.theme.EmeraldDark
@@ -189,7 +190,17 @@ fun TraxVaultApp(app: TraxVaultApplication) {
                             onOpenAlbum = { id -> navController.navigate("album/$id") },
                             onOpenArtist = { name -> navController.navigate("artist/${Uri.encode(name)}") },
                             onOpenPlaylist = { id -> navController.navigate("playlist/$id") },
+                            onOpenStats = { navController.navigate("stats") },
                             initialOfflineOnly = !isConfigured
+                        )
+                    }
+                    composable("stats") {
+                        StatsScreen(
+                            repository = app.repository,
+                            playerController = app.playerController,
+                            onBack = { navController.popBackStack() },
+                            onOpenAlbum = { id -> navController.navigate("album/$id") },
+                            onOpenArtist = { name -> navController.navigate("artist/${Uri.encode(name)}") }
                         )
                     }
                     composable("search") {

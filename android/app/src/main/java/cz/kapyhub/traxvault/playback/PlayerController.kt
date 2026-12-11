@@ -74,6 +74,96 @@ class PlayerController(
     private var lastObservedMediaVolume: Int = getCurrentMediaVolumeIndex()
     private var pausedByMute: Boolean = false
 
+    // Active listening time delta tracker (never counts paused or remote-companion time)
+    private var statsTrackId: Int? = null
+    private var statsTrackDurationMs: Long = 0L
+    private var statsPendingMs: Long = 0L
+    private var statsSessionTotalMs: Long = 0L
+    private var statsPlayCounted: Boolean = false
+    private var statsCompletedCounted: Boolean = false
+    private var statsLastTickMs: Long = 0L
+
+    private fun resetStatsSession(trackId: Int?, durationMs: Long) {
+        statsTrackId = trackId
+        statsTrackDurationMs = durationMs.coerceAtLeast(0L)
+        statsPendingMs = 0L
+        statsSessionTotalMs = 0L
+        statsPlayCounted = false
+        statsCompletedCounted = false
+        statsLastTickMs = System.currentTimeMillis()
+    }
+
+    private fun tickListeningStats(controller: Player) {
+        if (!controller.isPlaying || isRemoteCompanionMode()) {
+            statsLastTickMs = 0L
+            return
+        }
+        val mediaId = controller.currentMediaItem?.mediaId?.toIntOrNull() ?: return
+        val dur = controller.duration.takeIf { it > 0L } ?: _state.value.currentTrack?.durationMs ?: 0L
+        if (statsTrackId != mediaId) {
+            flushListeningStats(isEndingTrack = true)
+            resetStatsSession(mediaId, dur)
+            return
+        }
+        if (statsTrackDurationMs <= 0L && dur > 0L) {
+            statsTrackDurationMs = dur
+        }
+        val now = System.currentTimeMillis()
+        if (statsLastTickMs > 0L) {
+            val delta = now - statsLastTickMs
+            if (delta in 1L..2000L) {
+                statsPendingMs += delta
+                statsSessionTotalMs += delta
+            }
+        }
+        statsLastTickMs = now
+
+        if (statsPendingMs >= 30_000L) {
+            flushListeningStats(isEndingTrack = false)
+        }
+    }
+
+    private fun flushListeningStats(isEndingTrack: Boolean) {
+        val tid = statsTrackId ?: return
+        val pending = statsPendingMs
+        val dur = statsTrackDurationMs
+        val playThreshold = if (dur > 0L) minOf(30_000L, (dur * 0.5).toLong()) else 30_000L
+        val completeThreshold = if (dur > 0L) (dur * 0.8).toLong() else 120_000L
+
+        var countedPlay = false
+        if (!statsPlayCounted && statsSessionTotalMs >= playThreshold) {
+            countedPlay = true
+            statsPlayCounted = true
+        }
+        var completed = false
+        if (!statsCompletedCounted && statsSessionTotalMs >= completeThreshold) {
+            completed = true
+            statsCompletedCounted = true
+        }
+        val skipped = isEndingTrack && !statsPlayCounted && statsSessionTotalMs in 1000L..29_999L
+
+        if (pending >= 1000L || countedPlay || completed || skipped) {
+            statsPendingMs = 0L
+            repository.recordOrQueueListeningEvent(
+                trackId = tid,
+                listenedMs = pending,
+                countedPlay = countedPlay,
+                completed = completed,
+                skipped = skipped
+            )
+        }
+
+        if (isEndingTrack) {
+            statsTrackId = null
+            statsTrackDurationMs = 0L
+            statsPendingMs = 0L
+            statsSessionTotalMs = 0L
+            statsPlayCounted = false
+            statsCompletedCounted = false
+            statsLastTickMs = 0L
+        }
+    }
+
     private val volumeReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             if (intent?.action == "android.media.VOLUME_CHANGED_ACTION") {
@@ -195,17 +285,32 @@ class PlayerController(
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             mediaController?.let {
+                if (!isPlaying) {
+                    flushListeningStats(isEndingTrack = false)
+                    statsLastTickMs = 0L
+                } else {
+                    statsLastTickMs = System.currentTimeMillis()
+                }
                 syncFromPlayer(it)
                 broadcastSyncIfNeeded(it)
             }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            mediaController?.let { syncFromPlayer(it) }
+            mediaController?.let {
+                if (playbackState == Player.STATE_ENDED) {
+                    flushListeningStats(isEndingTrack = true)
+                }
+                syncFromPlayer(it)
+            }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             mediaController?.let {
+                flushListeningStats(isEndingTrack = true)
+                val newId = mediaItem?.mediaId?.toIntOrNull()
+                val dur = it.duration.takeIf { d -> d > 0L } ?: newId?.let { id -> trackMap[id]?.durationMs } ?: 0L
+                resetStatsSession(newId, dur)
                 syncFromPlayer(it)
                 broadcastSyncIfNeeded(it)
             }
@@ -244,6 +349,9 @@ class PlayerController(
                         )
                     }
                 } else if (controller != null && (controller.isPlaying || controller.playbackState == Player.STATE_BUFFERING)) {
+                    if (controller.isPlaying) {
+                        tickListeningStats(controller)
+                    }
                     val pos = controller.currentPosition.coerceAtLeast(0L)
                     val dur = controller.duration.takeIf { it > 0L } ?: _state.value.currentTrack?.durationMs ?: 0L
                     val lyricIdx = LrcParser.findActiveLineIndex(_state.value.lyrics, pos)

@@ -177,4 +177,14 @@ interface TraxDao {
 
     @Query("DELETE FROM downloaded_tracks")
     suspend fun clearAllDownloadedTracks()
+
+    // --- Offline Listening Stats Queue ---
+    @Insert
+    suspend fun insertPendingListeningEvent(event: PendingListeningEventEntity)
+
+    @Query("SELECT * FROM pending_listening_events ORDER BY id ASC LIMIT 150")
+    suspend fun getPendingListeningEvents(): List<PendingListeningEventEntity>
+
+    @Query("DELETE FROM pending_listening_events WHERE id IN (:ids)")
+    suspend fun deletePendingListeningEvents(ids: List<Long>)
 }

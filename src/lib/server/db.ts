@@ -317,6 +317,42 @@ db.exec(`CREATE INDEX IF NOT EXISTS idx_artist_metadata_name ON artist_metadata(
 db.exec(`CREATE INDEX IF NOT EXISTS idx_tracks_manually_checked ON tracks(manually_checked);`);
 db.exec(`CREATE INDEX IF NOT EXISTS idx_tracks_is_missing ON tracks(album_id, is_missing);`);
 
+// User listening statistics tables (per-user playback history & fast per-song aggregates)
+db.exec(`
+	CREATE TABLE IF NOT EXISTS listening_events (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+		album_id INTEGER,
+		artist TEXT,
+		genre TEXT,
+		format TEXT,
+		quality_rating TEXT,
+		listened_ms INTEGER NOT NULL,
+		track_duration_ms INTEGER,
+		completed INTEGER NOT NULL DEFAULT 0,
+		counted_play INTEGER NOT NULL DEFAULT 0,
+		skipped INTEGER NOT NULL DEFAULT 0,
+		source TEXT NOT NULL DEFAULT 'web',
+		played_at TEXT NOT NULL DEFAULT (datetime('now'))
+	);
+
+	CREATE TABLE IF NOT EXISTS user_track_stats (
+		user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+		total_listened_ms INTEGER NOT NULL DEFAULT 0,
+		play_count INTEGER NOT NULL DEFAULT 0,
+		completed_count INTEGER NOT NULL DEFAULT 0,
+		skip_count INTEGER NOT NULL DEFAULT 0,
+		last_played_at TEXT,
+		PRIMARY KEY (user_id, track_id)
+	);
+`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_listening_events_user_date ON listening_events(user_id, played_at);`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_listening_events_user_track ON listening_events(user_id, track_id);`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_listening_events_played_at ON listening_events(played_at);`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_user_track_stats_user_time ON user_track_stats(user_id, total_listened_ms DESC);`);
+
 // Self-heal tracks with no physical file path so they are correctly marked as missing
 db.exec(`
 	UPDATE tracks
@@ -3164,5 +3200,538 @@ export function mergeVaultAlbums(
 		upgradedCount
 	};
 }
+
+// ============================================================================
+// USER LISTENING STATISTICS
+// ============================================================================
+
+export type StatsTimeRange = 'today' | '7d' | '30d' | 'year' | 'all';
+
+export interface ListeningEventInput {
+	userId: number;
+	trackId: number;
+	listenedMs: number;
+	countedPlay?: boolean;
+	completed?: boolean;
+	skipped?: boolean;
+	source?: 'web' | 'android' | 'subsonic';
+	playedAt?: string | null;
+}
+
+export function recordListeningEvent(input: ListeningEventInput): boolean {
+	const listenedMs = Math.max(0, Math.min(Math.round(input.listenedMs || 0), 30 * 60 * 1000));
+	if (listenedMs < 1000 && !input.countedPlay && !input.completed && !input.skipped) {
+		return false;
+	}
+
+	const trackRow = db
+		.prepare(
+			`SELECT t.id, t.album_id, t.title, COALESCE(NULLIF(TRIM(t.artist), ''), a.artist, 'Unknown Artist') as artist,
+			        t.duration_ms, t.format, t.quality_rating, a.genre
+			 FROM tracks t
+			 LEFT JOIN albums a ON a.id = t.album_id
+			 WHERE t.id = ?`
+		)
+		.get(input.trackId) as
+		| {
+				id: number;
+				album_id: number;
+				title: string;
+				artist: string;
+				duration_ms: number | null;
+				format: string;
+				quality_rating: string;
+				genre: string | null;
+		  }
+		| undefined;
+
+	if (!trackRow) return false;
+
+	const countedPlay = input.countedPlay ? 1 : 0;
+	const completed = input.completed ? 1 : 0;
+	const skipped = input.skipped ? 1 : 0;
+	const source =
+		input.source === 'android' || input.source === 'subsonic' ? input.source : 'web';
+
+	// Normalize playedAt to SQLite UTC 'YYYY-MM-DD HH:MM:SS' if provided, else now
+	let playedAtSql: string | null = null;
+	if (input.playedAt) {
+		const parsed = new Date(input.playedAt);
+		if (!Number.isNaN(parsed.getTime())) {
+			playedAtSql = parsed.toISOString().replace('T', ' ').slice(0, 19);
+		}
+	}
+
+	const tx = db.transaction(() => {
+		if (playedAtSql) {
+			db.prepare(
+				`INSERT INTO listening_events (
+					user_id, track_id, album_id, artist, genre, format, quality_rating,
+					listened_ms, track_duration_ms, completed, counted_play, skipped, source, played_at
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			).run(
+				input.userId,
+				trackRow.id,
+				trackRow.album_id,
+				trackRow.artist,
+				trackRow.genre,
+				trackRow.format,
+				trackRow.quality_rating,
+				listenedMs,
+				trackRow.duration_ms,
+				completed,
+				countedPlay,
+				skipped,
+				source,
+				playedAtSql
+			);
+		} else {
+			db.prepare(
+				`INSERT INTO listening_events (
+					user_id, track_id, album_id, artist, genre, format, quality_rating,
+					listened_ms, track_duration_ms, completed, counted_play, skipped, source
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			).run(
+				input.userId,
+				trackRow.id,
+				trackRow.album_id,
+				trackRow.artist,
+				trackRow.genre,
+				trackRow.format,
+				trackRow.quality_rating,
+				listenedMs,
+				trackRow.duration_ms,
+				completed,
+				countedPlay,
+				skipped,
+				source
+			);
+		}
+
+		db.prepare(
+			`INSERT INTO user_track_stats (
+				user_id, track_id, total_listened_ms, play_count, completed_count, skip_count, last_played_at
+			) VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))
+			ON CONFLICT(user_id, track_id) DO UPDATE SET
+				total_listened_ms = total_listened_ms + excluded.total_listened_ms,
+				play_count = play_count + excluded.play_count,
+				completed_count = completed_count + excluded.completed_count,
+				skip_count = skip_count + excluded.skip_count,
+				last_played_at = MAX(COALESCE(last_played_at, ''), excluded.last_played_at)`
+		).run(input.userId, trackRow.id, listenedMs, countedPlay, completed, skipped, playedAtSql);
+
+		if (countedPlay) {
+			db.prepare(
+				`UPDATE tracks SET play_count = play_count + 1, last_played_at = datetime('now') WHERE id = ?`
+			).run(trackRow.id);
+		}
+	});
+
+	tx();
+	return true;
+}
+
+export function getUserTrackListeningMap(
+	userId: number
+): Record<number, { listenedMs: number; playCount: number }> {
+	const rows = db
+		.prepare(
+			`SELECT track_id, total_listened_ms, play_count
+			 FROM user_track_stats
+			 WHERE user_id = ? AND (total_listened_ms > 0 OR play_count > 0)`
+		)
+		.all(userId) as Array<{ track_id: number; total_listened_ms: number; play_count: number }>;
+
+	const map: Record<number, { listenedMs: number; playCount: number }> = {};
+	for (const r of rows) {
+		map[r.track_id] = { listenedMs: r.total_listened_ms, playCount: r.play_count };
+	}
+	return map;
+}
+
+function buildRangeWhereClause(range: StatsTimeRange, alias = 'le'): string {
+	switch (range) {
+		case 'today':
+			return `date(${alias}.played_at) = date('now')`;
+		case '7d':
+			return `${alias}.played_at >= datetime('now', '-7 days')`;
+		case '30d':
+			return `${alias}.played_at >= datetime('now', '-30 days')`;
+		case 'year':
+			return `strftime('%Y', ${alias}.played_at) = strftime('%Y', 'now')`;
+		case 'all':
+		default:
+			return '1 = 1';
+	}
+}
+
+function computeStreaks(userId: number | null): { currentStreakDays: number; longestStreakDays: number } {
+	const sql =
+		userId !== null
+			? `SELECT date(played_at) as d
+			   FROM listening_events
+			   WHERE user_id = ?
+			   GROUP BY date(played_at)
+			   HAVING SUM(listened_ms) >= 60000
+			   ORDER BY d ASC`
+			: `SELECT date(played_at) as d
+			   FROM listening_events
+			   GROUP BY date(played_at)
+			   HAVING SUM(listened_ms) >= 60000
+			   ORDER BY d ASC`;
+
+	const rows = (userId !== null ? db.prepare(sql).all(userId) : db.prepare(sql).all()) as Array<{
+		d: string;
+	}>;
+	if (rows.length === 0) return { currentStreakDays: 0, longestStreakDays: 0 };
+
+	const dayNums = rows
+		.map((r) => Math.floor(new Date(`${r.d}T00:00:00Z`).getTime() / 86400000))
+		.filter((n) => Number.isFinite(n));
+
+	let longest = 1;
+	let run = 1;
+	for (let i = 1; i < dayNums.length; i++) {
+		if (dayNums[i] === dayNums[i - 1] + 1) {
+			run++;
+			if (run > longest) longest = run;
+		} else if (dayNums[i] > dayNums[i - 1] + 1) {
+			run = 1;
+		}
+	}
+
+	const todayNum = Math.floor(Date.now() / 86400000);
+	const lastDay = dayNums[dayNums.length - 1];
+	let current = 0;
+	if (lastDay === todayNum || lastDay === todayNum - 1) {
+		current = 1;
+		for (let i = dayNums.length - 2; i >= 0; i--) {
+			if (dayNums[i] === dayNums[i + 1] - 1) {
+				current++;
+			} else {
+				break;
+			}
+		}
+	}
+
+	return { currentStreakDays: current, longestStreakDays: longest };
+}
+
+export function getUserListeningStats(
+	userId: number | null,
+	range: StatsTimeRange = '30d',
+	songQuery?: string
+) {
+	const rangeClause = buildRangeWhereClause(range, 'le');
+	const userClause = userId !== null ? 'le.user_id = ?' : '1 = 1';
+	const baseParams: any[] = userId !== null ? [userId] : [];
+	const whereSql = `${userClause} AND ${rangeClause}`;
+
+	// 1. Overview totals
+	const overview = db
+		.prepare(
+			`SELECT
+				COALESCE(SUM(le.listened_ms), 0) as totalListenedMs,
+				COALESCE(SUM(le.counted_play), 0) as totalPlays,
+				COALESCE(SUM(le.completed), 0) as completedPlays,
+				COALESCE(SUM(le.skipped), 0) as skippedPlays,
+				COUNT(DISTINCT le.track_id) as uniqueTracks,
+				COUNT(DISTINCT le.album_id) as uniqueAlbums,
+				COUNT(DISTINCT LOWER(TRIM(COALESCE(le.artist, '')))) as uniqueArtists,
+				COUNT(DISTINCT date(le.played_at)) as activeDays
+			 FROM listening_events le
+			 WHERE ${whereSql}`
+		)
+		.get(...baseParams) as {
+		totalListenedMs: number;
+		totalPlays: number;
+		completedPlays: number;
+		skippedPlays: number;
+		uniqueTracks: number;
+		uniqueAlbums: number;
+		uniqueArtists: number;
+		activeDays: number;
+	};
+
+	const streaks = computeStreaks(userId);
+	const dailyAvgMs =
+		overview.activeDays > 0 ? Math.round(overview.totalListenedMs / overview.activeDays) : 0;
+
+	const totalDecided = overview.completedPlays + overview.skippedPlays;
+	const completionRate =
+		totalDecided > 0
+			? Math.round((overview.completedPlays / totalDecided) * 100)
+			: overview.totalPlays > 0
+				? 100
+				: 0;
+	const skipRate = totalDecided > 0 ? Math.round((overview.skippedPlays / totalDecided) * 100) : 0;
+
+	// 2. Top Songs (with optional song lookup search)
+	const trimmedQuery = (songQuery || '').trim();
+	const songFilterClause = trimmedQuery
+		? `AND (LOWER(t.title) LIKE LOWER(?) OR LOWER(COALESCE(NULLIF(TRIM(t.artist), ''), a.artist, '')) LIKE LOWER(?) OR LOWER(COALESCE(a.title, '')) LIKE LOWER(?))`
+		: '';
+	const songParams = trimmedQuery
+		? [...baseParams, `%${trimmedQuery}%`, `%${trimmedQuery}%`, `%${trimmedQuery}%`]
+		: baseParams;
+
+	const topSongs = db
+		.prepare(
+			`SELECT
+				t.id as trackId,
+				t.album_id as albumId,
+				t.title as title,
+				COALESCE(NULLIF(TRIM(t.artist), ''), a.artist, 'Unknown Artist') as artist,
+				COALESCE(a.title, '') as albumTitle,
+				a.cover_url as coverUrl,
+				t.format as format,
+				t.duration_ms as durationMs,
+				SUM(le.listened_ms) as listenedMs,
+				SUM(le.counted_play) as playCount,
+				SUM(le.completed) as completedCount,
+				SUM(le.skipped) as skipCount,
+				MAX(le.played_at) as lastPlayedAt
+			 FROM listening_events le
+			 JOIN tracks t ON t.id = le.track_id
+			 LEFT JOIN albums a ON a.id = t.album_id
+			 WHERE ${whereSql} ${songFilterClause}
+			 GROUP BY t.id
+			 ORDER BY listenedMs DESC, playCount DESC
+			 LIMIT 50`
+		)
+		.all(...songParams) as Array<{
+		trackId: number;
+		albumId: number;
+		title: string;
+		artist: string;
+		albumTitle: string;
+		coverUrl: string | null;
+		format: string;
+		durationMs: number | null;
+		listenedMs: number;
+		playCount: number;
+		completedCount: number;
+		skipCount: number;
+		lastPlayedAt: string;
+	}>;
+
+	// 3. Top Artists
+	const topArtists = db
+		.prepare(
+			`SELECT
+				COALESCE(NULLIF(TRIM(le.artist), ''), 'Unknown Artist') as artist,
+				SUM(le.listened_ms) as listenedMs,
+				SUM(le.counted_play) as playCount,
+				COUNT(DISTINCT le.track_id) as uniqueTracks,
+				(SELECT am.image_url FROM artist_metadata am WHERE LOWER(am.name) = LOWER(COALESCE(NULLIF(TRIM(le.artist), ''), 'Unknown Artist')) LIMIT 1) as avatarUrl,
+				(SELECT a2.cover_url FROM albums a2 WHERE LOWER(a2.artist) = LOWER(COALESCE(NULLIF(TRIM(le.artist), ''), 'Unknown Artist')) AND a2.cover_url IS NOT NULL LIMIT 1) as fallbackCoverUrl
+			 FROM listening_events le
+			 WHERE ${whereSql}
+			 GROUP BY LOWER(COALESCE(NULLIF(TRIM(le.artist), ''), 'Unknown Artist'))
+			 ORDER BY listenedMs DESC, playCount DESC
+			 LIMIT 20`
+		)
+		.all(...baseParams) as Array<{
+		artist: string;
+		listenedMs: number;
+		playCount: number;
+		uniqueTracks: number;
+		avatarUrl: string | null;
+		fallbackCoverUrl: string | null;
+	}>;
+
+	// 4. Top Albums
+	const topAlbums = db
+		.prepare(
+			`SELECT
+				a.id as albumId,
+				a.title as title,
+				a.artist as artist,
+				a.cover_url as coverUrl,
+				a.release_year as releaseYear,
+				SUM(le.listened_ms) as listenedMs,
+				SUM(le.counted_play) as playCount
+			 FROM listening_events le
+			 JOIN albums a ON a.id = le.album_id
+			 WHERE ${whereSql}
+			 GROUP BY a.id
+			 ORDER BY listenedMs DESC, playCount DESC
+			 LIMIT 20`
+		)
+		.all(...baseParams) as Array<{
+		albumId: number;
+		title: string;
+		artist: string;
+		coverUrl: string | null;
+		releaseYear: number | null;
+		listenedMs: number;
+		playCount: number;
+	}>;
+
+	// 5. Top Genres
+	const topGenres = db
+		.prepare(
+			`SELECT
+				COALESCE(NULLIF(TRIM(le.genre), ''), 'Untagged') as genre,
+				SUM(le.listened_ms) as listenedMs,
+				SUM(le.counted_play) as playCount
+			 FROM listening_events le
+			 WHERE ${whereSql}
+			 GROUP BY LOWER(COALESCE(NULLIF(TRIM(le.genre), ''), 'Untagged'))
+			 ORDER BY listenedMs DESC
+			 LIMIT 10`
+		)
+		.all(...baseParams) as Array<{
+		genre: string;
+		listenedMs: number;
+		playCount: number;
+	}>;
+
+	// 6. 24-Hour Listening Clock
+	const hourlyRows = db
+		.prepare(
+			`SELECT
+				CAST(strftime('%H', le.played_at) AS INTEGER) as hour,
+				SUM(le.listened_ms) as listenedMs
+			 FROM listening_events le
+			 WHERE ${whereSql}
+			 GROUP BY hour
+			 ORDER BY hour ASC`
+		)
+		.all(...baseParams) as Array<{ hour: number; listenedMs: number }>;
+
+	const hourly = Array.from({ length: 24 }, (_, h) => ({
+		hour: h,
+		listenedMs: hourlyRows.find((r) => r.hour === h)?.listenedMs || 0
+	}));
+
+	let peakHour = 0;
+	let peakMs = 0;
+	for (const b of hourly) {
+		if (b.listenedMs > peakMs) {
+			peakMs = b.listenedMs;
+			peakHour = b.hour;
+		}
+	}
+	const listenerPersona =
+		peakMs === 0
+			? 'Ready to Listen'
+			: peakHour >= 22 || peakHour <= 4
+				? 'Night Owl'
+				: peakHour <= 10
+					? 'Early Bird'
+					: peakHour <= 16
+						? 'Afternoon Groover'
+						: 'Evening Audiophile';
+
+	// 7. Daily Activity Trend (last 30 active/calendar buckets)
+	const dailyTrend = db
+		.prepare(
+			`SELECT
+				date(le.played_at) as day,
+				SUM(le.listened_ms) as listenedMs,
+				SUM(le.counted_play) as playCount
+			 FROM listening_events le
+			 WHERE ${whereSql}
+			 GROUP BY day
+			 ORDER BY day ASC
+			 LIMIT 90`
+		)
+		.all(...baseParams) as Array<{ day: string; listenedMs: number; playCount: number }>;
+
+	// 8. Audio Fidelity Breakdown (Hi-Res Lossless / CD Lossless / Lossy)
+	const fidelityRows = db
+		.prepare(
+			`SELECT
+				UPPER(COALESCE(le.format, 'FLAC')) as format,
+				COALESCE(le.quality_rating, 'good') as qualityRating,
+				SUM(le.listened_ms) as listenedMs
+			 FROM listening_events le
+			 WHERE ${whereSql}
+			 GROUP BY UPPER(COALESCE(le.format, 'FLAC')), COALESCE(le.quality_rating, 'good')`
+		)
+		.all(...baseParams) as Array<{ format: string; qualityRating: string; listenedMs: number }>;
+
+	const LOSSLESS_FORMATS = new Set(['FLAC', 'ALAC', 'WAV', 'AIFF', 'APE', 'WV', 'DSD', 'PCM']);
+	let hiResMs = 0;
+	let losslessMs = 0;
+	let lossyMs = 0;
+	for (const r of fidelityRows) {
+		const isLossless = LOSSLESS_FORMATS.has(r.format);
+		if (isLossless && r.qualityRating === 'perfect') {
+			hiResMs += r.listenedMs;
+		} else if (isLossless) {
+			losslessMs += r.listenedMs;
+		} else {
+			lossyMs += r.listenedMs;
+		}
+	}
+
+	// 9. Recently Played History
+	const recentPlays = db
+		.prepare(
+			`SELECT
+				le.id as eventId,
+				t.id as trackId,
+				t.album_id as albumId,
+				t.title as title,
+				COALESCE(NULLIF(TRIM(t.artist), ''), a.artist, 'Unknown Artist') as artist,
+				COALESCE(a.title, '') as albumTitle,
+				a.cover_url as coverUrl,
+				le.listened_ms as listenedMs,
+				le.counted_play as countedPlay,
+				le.completed as completed,
+				le.source as source,
+				le.played_at as playedAt
+			 FROM listening_events le
+			 JOIN tracks t ON t.id = le.track_id
+			 LEFT JOIN albums a ON a.id = t.album_id
+			 WHERE ${whereSql}
+			 ORDER BY le.played_at DESC, le.id DESC
+			 LIMIT 30`
+		)
+		.all(...baseParams) as Array<{
+		eventId: number;
+		trackId: number;
+		albumId: number;
+		title: string;
+		artist: string;
+		albumTitle: string;
+		coverUrl: string | null;
+		listenedMs: number;
+		countedPlay: number;
+		completed: number;
+		source: string;
+		playedAt: string;
+	}>;
+
+	return {
+		range,
+		scope: userId === null ? 'all' : 'me',
+		overview: {
+			...overview,
+			dailyAvgMs,
+			currentStreakDays: streaks.currentStreakDays,
+			longestStreakDays: streaks.longestStreakDays,
+			completionRate,
+			skipRate,
+			listenerPersona,
+			peakHour
+		},
+		fidelity: {
+			hiResMs,
+			losslessMs,
+			lossyMs
+		},
+		topSongs,
+		topArtists,
+		topAlbums,
+		topGenres,
+		hourly,
+		dailyTrend,
+		recentPlays
+	};
+}
+
 
 

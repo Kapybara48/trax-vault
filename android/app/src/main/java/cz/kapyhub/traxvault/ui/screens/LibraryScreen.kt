@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -82,6 +83,7 @@ fun LibraryScreen(
     onOpenAlbum: (Int) -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenPlaylist: (Int) -> Unit,
+    onOpenStats: () -> Unit = {},
     initialOfflineOnly: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
@@ -144,6 +146,9 @@ fun LibraryScreen(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onOpenStats) {
+                        Icon(Icons.Rounded.BarChart, contentDescription = "Listening Stats", tint = EmeraldBright)
+                    }
                     if (selectedTab == 0) {
                         IconButton(onClick = { downloadManager.enqueueAllLibrary() }) {
                             Icon(Icons.Rounded.Download, contentDescription = "Download All", tint = EmeraldBright)

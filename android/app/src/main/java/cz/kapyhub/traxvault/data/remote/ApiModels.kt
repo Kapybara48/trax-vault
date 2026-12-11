@@ -146,3 +146,97 @@ data class SyncSnapshot(
     val myDevices: List<SyncDevice> = emptyList(),
     val publicRooms: List<SyncRoomInfo> = emptyList()
 )
+
+@Serializable
+data class StatsOverview(
+    val totalListenedMs: Long = 0L,
+    val totalPlays: Int = 0,
+    val completedPlays: Int = 0,
+    val skippedPlays: Int = 0,
+    val uniqueTracks: Int = 0,
+    val uniqueAlbums: Int = 0,
+    val uniqueArtists: Int = 0,
+    val activeDays: Int = 0,
+    val dailyAvgMs: Long = 0L,
+    val currentStreakDays: Int = 0,
+    val longestStreakDays: Int = 0,
+    val completionRate: Int = 0,
+    val skipRate: Int = 0,
+    val listenerPersona: String = "Ready to Listen",
+    val peakHour: Int = 0
+)
+
+@Serializable
+data class StatsFidelity(
+    val hiResMs: Long = 0L,
+    val losslessMs: Long = 0L,
+    val lossyMs: Long = 0L
+)
+
+@Serializable
+data class StatsTopSong(
+    val trackId: Int = 0,
+    val albumId: Int = 0,
+    val title: String = "",
+    val artist: String = "",
+    val albumTitle: String = "",
+    val coverUrl: String? = null,
+    val format: String = "FLAC",
+    val durationMs: Long? = null,
+    val listenedMs: Long = 0L,
+    val playCount: Int = 0
+)
+
+@Serializable
+data class StatsTopArtist(
+    val artist: String = "",
+    val listenedMs: Long = 0L,
+    val playCount: Int = 0,
+    val uniqueTracks: Int = 0,
+    val avatarUrl: String? = null,
+    val fallbackCoverUrl: String? = null
+)
+
+@Serializable
+data class StatsTopAlbum(
+    val albumId: Int = 0,
+    val title: String = "",
+    val artist: String = "",
+    val coverUrl: String? = null,
+    val listenedMs: Long = 0L,
+    val playCount: Int = 0
+)
+
+@Serializable
+data class StatsTopGenre(
+    val genre: String = "",
+    val listenedMs: Long = 0L,
+    val playCount: Int = 0
+)
+
+@Serializable
+data class StatsRecentPlay(
+    val eventId: Long = 0L,
+    val trackId: Int = 0,
+    val albumId: Int = 0,
+    val title: String = "",
+    val artist: String = "",
+    val albumTitle: String = "",
+    val coverUrl: String? = null,
+    val listenedMs: Long = 0L,
+    val source: String = "web",
+    val playedAt: String = ""
+)
+
+@Serializable
+data class UserStatsResponse(
+    val range: String = "30d",
+    val scope: String = "me",
+    val overview: StatsOverview = StatsOverview(),
+    val fidelity: StatsFidelity = StatsFidelity(),
+    val topSongs: List<StatsTopSong> = emptyList(),
+    val topArtists: List<StatsTopArtist> = emptyList(),
+    val topAlbums: List<StatsTopAlbum> = emptyList(),
+    val topGenres: List<StatsTopGenre> = emptyList(),
+    val recentPlays: List<StatsRecentPlay> = emptyList()
+)

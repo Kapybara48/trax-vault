@@ -52,10 +52,13 @@
 		Shield,
 		LogOut,
 		Smartphone,
-		ArrowDownCircle
+		ArrowDownCircle,
+		BarChart3,
+		GripVertical
 	} from '@lucide/svelte';
 	import AddToPlaylistModal from '$lib/components/AddToPlaylistModal.svelte';
 	import DownloadsManagerModal from '$lib/components/DownloadsManagerModal.svelte';
+	import UserStatsPanel from '$lib/components/UserStatsPanel.svelte';
 	import { dialogService, confirmAction, alertAction } from '$lib/services/dialog.svelte.js';
 	import { parseLrcEnhanced, type EnhancedLyricLine } from '$lib/utils.js';
 	import { offlineStorage } from '$lib/services/offline.svelte.js';
@@ -175,6 +178,70 @@
 	// Side Drawers
 	let showLyricsDrawer = $state(false);
 	let showQueueDrawer = $state(false);
+	let showStatsView = $state(false);
+	let draggedQueueIndex = $state<number | null>(null);
+	let dragOverQueueIndex = $state<number | null>(null);
+	let queueToast = $state<string | null>(null);
+	let queueToastTimer: ReturnType<typeof setTimeout> | null = null;
+	let trackContextMenu = $state<{
+		x: number;
+		y: number;
+		track: Track;
+		album?: PlayerAlbum;
+		queue?: Track[];
+	} | null>(null);
+
+	function triggerQueueToast(msg: string) {
+		queueToast = msg;
+		if (queueToastTimer) clearTimeout(queueToastTimer);
+		queueToastTimer = setTimeout(() => {
+			queueToast = null;
+		}, 2200);
+	}
+
+	function openTrackContextMenu(
+		e: MouseEvent,
+		track: Track,
+		album?: PlayerAlbum,
+		queue?: Track[]
+	) {
+		e.preventDefault();
+		e.stopPropagation();
+		const menuW = 210;
+		const menuH = 240;
+		const x = typeof window !== 'undefined' ? Math.min(e.clientX, window.innerWidth - menuW - 12) : e.clientX;
+		const y = typeof window !== 'undefined' ? Math.min(e.clientY, window.innerHeight - menuH - 12) : e.clientY;
+		trackContextMenu = { x: Math.max(8, x), y: Math.max(8, y), track, album, queue };
+	}
+
+	function playTrackByIdFromStats(trackId: number, albumId: number) {
+		const alb = albums.find((a) => a.id === albumId);
+		const tr = alb?.tracks.find((t) => t.id === trackId);
+		if (tr && alb) {
+			const playable = alb.tracks.filter((t) => t.is_missing !== 1);
+			player.playTrack(tr, alb, playable);
+		}
+	}
+
+	function openAlbumByIdFromStats(albumId: number) {
+		const alb = albums.find((a) => a.id === albumId);
+		if (alb) {
+			showStatsView = false;
+			selectedType = 'album';
+			selectedAlbum = alb;
+			mobilePlayerTab = 'tracks';
+		}
+	}
+
+	function openArtistByNameFromStats(artistName: string) {
+		const art = artists.find((a) => a.name.toLowerCase() === artistName.toLowerCase());
+		if (art) {
+			showStatsView = false;
+			selectedType = 'artist';
+			selectedArtist = art;
+			mobilePlayerTab = 'tracks';
+		}
+	}
 	let mobilePlayerTab = $state<'player' | 'search' | 'library' | 'studio' | 'profile' | 'tracks' | 'lyrics' | 'queue'>('player');
 	let mobilePreviousTab = $state<'search' | 'library' | 'studio' | 'profile'>('library');
 	let mobileSearchQuery = $state('');
@@ -520,18 +587,29 @@
 		}
 	}
 
-	// Filtered queue next up tracks
-	let filteredQueueTracks = $derived.by(() => {
-		const nextTracks = player.activeQueue.slice(player.queueIndex + 1);
-		if (!queueSearch.trim()) return nextTracks;
+	// Filtered queue next up tracks (with absolute queue index + primary user-queue flag)
+	let filteredQueueItems = $derived.by(() => {
+		const start = player.queueIndex + 1;
+		const userEnd = Math.min(start + player.userQueueCount, player.activeQueue.length);
+		const items = player.activeQueue.slice(start).map((track, offset) => {
+			const absIndex = start + offset;
+			return {
+				track,
+				absIndex,
+				isUserQueued: absIndex < userEnd
+			};
+		});
+		if (!queueSearch.trim()) return items;
 		const q = queueSearch.trim().toLowerCase();
-		return nextTracks.filter(
-			(tr) =>
+		return items.filter(
+			({ track: tr }) =>
 				tr.title.toLowerCase().includes(q) ||
 				(tr.artist && tr.artist.toLowerCase().includes(q)) ||
 				(player.currentAlbum?.artist && player.currentAlbum.artist.toLowerCase().includes(q))
 		);
 	});
+	let filteredUserQueueItems = $derived(filteredQueueItems.filter((i) => i.isUserQueued));
+	let filteredContextQueueItems = $derived(filteredQueueItems.filter((i) => !i.isUserQueued));
 
 	// Filtered tracks within currently selected item (album, artist, or playlist)
 	let displayedTracks = $derived.by(() => {
@@ -2890,6 +2968,18 @@
 
 						<button
 							type="button"
+							onclick={() => { showStatsView = true; mobilePlayerTab = 'tracks'; }}
+							class="w-full flex items-center justify-between p-2.5 rounded-lg hover:bg-neutral-800/60 text-xs font-semibold text-neutral-300 hover:text-white transition cursor-pointer"
+						>
+							<div class="flex items-center gap-2.5">
+								<BarChart3 class="w-4 h-4 text-emerald-400" />
+								<span>Your Listening Statistics</span>
+							</div>
+							<ExternalLink class="w-3.5 h-3.5 text-neutral-500" />
+						</button>
+
+						<button
+							type="button"
 							onclick={() => player.openSyncModal(player.activeRoom?.type === 'shared' ? 'rooms' : 'devices')}
 							class="w-full flex items-center justify-between p-2.5 rounded-lg hover:bg-neutral-800/60 text-xs font-semibold text-neutral-300 hover:text-white transition cursor-pointer"
 						>
@@ -3050,6 +3140,17 @@
 					</div>
 
 					<div class="flex items-center gap-1.5">
+						<!-- "My Stats" Button -->
+						<button
+							type="button"
+							onclick={() => { showStatsView = !showStatsView; if (showStatsView) mobilePlayerTab = 'tracks'; }}
+							class="flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition cursor-pointer {showStatsView ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' : 'bg-neutral-800/90 border-neutral-700/80 text-neutral-300 hover:text-white hover:bg-neutral-700'}"
+							title="Listening Statistics"
+						>
+							<BarChart3 class="w-3 h-3 text-emerald-400" />
+							<span class="hidden lg:inline">Stats</span>
+						</button>
+
 						<!-- "Download Library" Button -->
 						<button
 							type="button"
@@ -3684,7 +3785,15 @@
 				</span>
 			</div>
 
-			{#if selectedType === 'album' && selectedAlbum}
+			{#if showStatsView}
+				<UserStatsPanel
+					{isAdmin}
+					onClose={() => (showStatsView = false)}
+					onPlayTrackId={playTrackByIdFromStats}
+					onOpenAlbumId={openAlbumByIdFromStats}
+					onOpenArtistName={openArtistByNameFromStats}
+				/>
+			{:else if selectedType === 'album' && selectedAlbum}
 				<!-- ALBUM HERO BANNER -->
 				<div class="{showLyricsDrawer ? 'p-3 sm:p-4 pb-2 sm:pb-3' : 'p-3 sm:p-6 pb-3 sm:pb-4'} border-b border-neutral-800/60 shrink-0">
 					<div class="flex flex-row items-center sm:items-end gap-3 sm:gap-4">
@@ -3940,6 +4049,11 @@
 										if (isMissing) return;
 										const playable = selectedAlbum!.tracks.filter((t) => t.is_missing !== 1);
 										player.playTrack(track, selectedAlbum!, playable);
+									}}
+									oncontextmenu={(e) => {
+										if (isMissing) return;
+										const playable = selectedAlbum!.tracks.filter((t) => t.is_missing !== 1);
+										openTrackContextMenu(e, track, selectedAlbum!, playable);
 									}}
 									class="group transition rounded-xl h-12 {isMissing ? 'opacity-60 bg-rose-950/10 cursor-not-allowed' : 'hover:bg-neutral-800/50 cursor-pointer'} {isCurrent ? 'bg-emerald-950/20 text-white' : 'text-neutral-300'}"
 								>
@@ -4361,6 +4475,7 @@
 									{@const isCurrent = player.currentTrack?.id === track.id}
 									{@const isCurrentPlaying = isCurrent && player.isPlaying}
 									<tr
+										oncontextmenu={(e) => openTrackContextMenu(e, track, undefined, selectedPlaylist!.tracks)}
 										class="group hover:bg-neutral-800/50 transition cursor-pointer rounded-xl h-12 {isCurrent ? 'bg-emerald-950/20 text-white' : 'text-neutral-300'}"
 									>
 										<!-- Track # or Play Action -->
@@ -4949,6 +5064,11 @@
 											if (isMissing) return;
 											playArtistTrack(track);
 										}}
+										oncontextmenu={(e) => {
+											if (isMissing) return;
+											const playable = selectedArtist!.tracks.filter((t) => t.is_missing !== 1);
+											openTrackContextMenu(e, track, undefined, playable);
+										}}
 										class="group transition rounded-xl h-12 {isMissing ? 'opacity-60 bg-rose-950/10 cursor-not-allowed' : 'hover:bg-neutral-800/50 cursor-pointer'} {isCurrent ? 'bg-emerald-950/20 text-white' : 'text-neutral-300'}"
 									>
 										<!-- Track # or Play Action -->
@@ -5124,34 +5244,129 @@
 							</div>
 						{/if}
 
-						<span class="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block pt-3 mb-2">
-							Next Up ({Math.max(0, player.activeQueue.length - player.queueIndex - 1)})
-						</span>
-						{#each filteredQueueTracks as nextTr}
-							<button
-								type="button"
-								onclick={() => player.playTrack(nextTr, player.currentAlbum || undefined, player.activeQueue)}
-								class="w-full text-left p-2 rounded-xl hover:bg-neutral-800/40 flex items-center justify-between gap-3 text-xs text-neutral-300 transition cursor-pointer"
-							>
-								<div class="min-w-0 flex-1">
-									<div class="flex items-center gap-1.5">
-										{#if (nextTr.disc_number || 1) > 1}
-											<span class="text-[9px] font-mono font-bold text-amber-400 bg-amber-950/60 px-1 py-0.2 rounded border border-amber-800/50 shrink-0">CD {nextTr.disc_number}</span>
-										{/if}
-										<div class="font-medium text-white truncate">{nextTr.title}</div>
-									</div>
-									<div class="text-[10px] text-neutral-400 truncate">{nextTr.artist || player.currentAlbum?.artist}</div>
+						{#if filteredUserQueueItems.length > 0}
+							<div class="flex items-center justify-between pt-3 mb-1.5">
+								<span class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+									Next in Queue ({player.userQueueCount})
+								</span>
+								<button
+									type="button"
+									onclick={() => player.clearUserQueue()}
+									class="text-[10px] font-semibold text-neutral-400 hover:text-rose-400 px-2 py-0.5 rounded-md bg-neutral-950/80 border border-neutral-800 hover:border-rose-500/40 transition cursor-pointer"
+								>
+									Clear Queue
+								</button>
+							</div>
+							{#each filteredUserQueueItems as item (`uq_${item.track.id}_${item.absIndex}`)}
+								<div
+									draggable="true"
+									ondragstart={(e) => {
+										draggedQueueIndex = item.absIndex;
+										e.dataTransfer?.setData('text/plain', String(item.absIndex));
+									}}
+									ondragover={(e) => {
+										e.preventDefault();
+										dragOverQueueIndex = item.absIndex;
+									}}
+									ondragleave={() => {
+										if (dragOverQueueIndex === item.absIndex) dragOverQueueIndex = null;
+									}}
+									ondrop={(e) => {
+										e.preventDefault();
+										if (draggedQueueIndex !== null && draggedQueueIndex !== item.absIndex) {
+											player.reorderQueue(draggedQueueIndex, item.absIndex);
+										}
+										draggedQueueIndex = null;
+										dragOverQueueIndex = null;
+									}}
+									ondragend={() => {
+										draggedQueueIndex = null;
+										dragOverQueueIndex = null;
+									}}
+									class="group flex items-center gap-2 p-2 rounded-xl bg-emerald-950/35 border transition {dragOverQueueIndex === item.absIndex ? 'border-emerald-400 ring-1 ring-emerald-400/50' : 'border-emerald-800/40 hover:bg-emerald-950/55'} {draggedQueueIndex === item.absIndex ? 'opacity-40' : ''}"
+								>
+									<GripVertical class="w-3.5 h-3.5 text-emerald-500/60 group-hover:text-emerald-400 cursor-grab shrink-0" />
+									<button
+										type="button"
+										onclick={() => player.jumpToQueueIndex(item.absIndex)}
+										class="min-w-0 flex-1 text-left cursor-pointer"
+									>
+										<div class="text-xs font-semibold text-white truncate">{item.track.title}</div>
+										<div class="text-[10px] text-neutral-400 truncate">{item.track.artist || player.currentAlbum?.artist}</div>
+									</button>
+									<span class="text-[10px] font-mono text-neutral-500 shrink-0">{formatDurationMs(item.track.duration_ms)}</span>
+									<button
+										type="button"
+										onclick={() => player.removeFromQueue(item.absIndex)}
+										class="p-1 rounded-md text-neutral-500 hover:text-rose-400 hover:bg-neutral-900 opacity-70 group-hover:opacity-100 transition cursor-pointer shrink-0"
+										title="Remove from Queue"
+									>
+										<X class="w-3.5 h-3.5" />
+									</button>
 								</div>
-								<div class="text-right shrink-0">
-									<span class="text-[10px] font-mono text-neutral-500 block">{formatDurationMs(nextTr.duration_ms)}</span>
-									{#if nextTr.bitrate_kbps}
-										<span class="text-[9px] font-mono text-neutral-400">{nextTr.bitrate_kbps} kbps</span>
-									{/if}
-								</div>
-							</button>
-						{/each}
+							{/each}
+						{/if}
 
-						{#if queueSearch.trim() && filteredQueueTracks.length === 0}
+						{#if filteredContextQueueItems.length > 0}
+							<span class="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block pt-3 mb-1.5">
+								Next from Album / Playlist ({filteredContextQueueItems.length})
+							</span>
+							{#each filteredContextQueueItems as item (`cq_${item.track.id}_${item.absIndex}`)}
+								<div
+									draggable="true"
+									ondragstart={(e) => {
+										draggedQueueIndex = item.absIndex;
+										e.dataTransfer?.setData('text/plain', String(item.absIndex));
+									}}
+									ondragover={(e) => {
+										e.preventDefault();
+										dragOverQueueIndex = item.absIndex;
+									}}
+									ondragleave={() => {
+										if (dragOverQueueIndex === item.absIndex) dragOverQueueIndex = null;
+									}}
+									ondrop={(e) => {
+										e.preventDefault();
+										if (draggedQueueIndex !== null && draggedQueueIndex !== item.absIndex) {
+											player.reorderQueue(draggedQueueIndex, item.absIndex);
+										}
+										draggedQueueIndex = null;
+										dragOverQueueIndex = null;
+									}}
+									ondragend={() => {
+										draggedQueueIndex = null;
+										dragOverQueueIndex = null;
+									}}
+									class="group flex items-center gap-2 p-2 rounded-xl transition border {dragOverQueueIndex === item.absIndex ? 'border-emerald-400 bg-neutral-800/60' : 'border-transparent hover:bg-neutral-800/40'} {draggedQueueIndex === item.absIndex ? 'opacity-40' : ''}"
+								>
+									<GripVertical class="w-3.5 h-3.5 text-neutral-600 group-hover:text-neutral-400 cursor-grab shrink-0" />
+									<button
+										type="button"
+										onclick={() => player.jumpToQueueIndex(item.absIndex)}
+										class="min-w-0 flex-1 text-left cursor-pointer"
+									>
+										<div class="flex items-center gap-1.5">
+											{#if (item.track.disc_number || 1) > 1}
+												<span class="text-[9px] font-mono font-bold text-amber-400 bg-amber-950/60 px-1 py-0.2 rounded border border-amber-800/50 shrink-0">CD {item.track.disc_number}</span>
+											{/if}
+											<div class="text-xs font-medium text-white truncate">{item.track.title}</div>
+										</div>
+										<div class="text-[10px] text-neutral-400 truncate">{item.track.artist || player.currentAlbum?.artist}</div>
+									</button>
+									<span class="text-[10px] font-mono text-neutral-500 shrink-0">{formatDurationMs(item.track.duration_ms)}</span>
+									<button
+										type="button"
+										onclick={() => player.removeFromQueue(item.absIndex)}
+										class="p-1 rounded-md text-neutral-500 hover:text-rose-400 hover:bg-neutral-900 opacity-0 group-hover:opacity-100 transition cursor-pointer shrink-0"
+										title="Remove from Queue"
+									>
+										<X class="w-3.5 h-3.5" />
+									</button>
+								</div>
+							{/each}
+						{/if}
+
+						{#if queueSearch.trim() && filteredQueueItems.length === 0}
 							<div class="p-4 text-center text-xs text-neutral-500">
 								No queued songs match "{queueSearch}".
 							</div>
@@ -5400,8 +5615,20 @@
 			</div>
 		</div>
 
-		<!-- Right Side Utilities (Lyrics Drawer Toggle, Queue, Volume) -->
-		<div class="hidden sm:flex items-center justify-end gap-2 md:gap-3 sm:w-1/4 sm:min-w-[120px] md:min-w-[160px] max-w-[280px]">
+		<!-- Right Side Utilities (Stats, Lyrics Drawer Toggle, Queue, Volume) -->
+		<div class="hidden sm:flex items-center justify-end gap-2 md:gap-3 sm:w-1/4 sm:min-w-[120px] md:min-w-[160px] max-w-[320px]">
+			<!-- Listening Stats Toggle -->
+			<button
+				type="button"
+				onclick={() => (showStatsView = !showStatsView)}
+				class="p-2 rounded-xl transition cursor-pointer border {showStatsView
+					? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-md'
+					: 'bg-neutral-800/80 text-neutral-400 border-neutral-700/60 hover:text-white hover:bg-neutral-700'}"
+				title="Your Listening Statistics"
+			>
+				<BarChart3 class="w-4 h-4" />
+			</button>
+
 			<!-- Lyrics Drawer Toggle -->
 			<button
 				type="button"
@@ -6217,6 +6444,120 @@
 					{/if}
 				</div>
 			</div>
+		</div>
+	{/if}
+
+	<!-- Desktop Right-Click Track Context Menu -->
+	{#if trackContextMenu}
+		{@const ctx = trackContextMenu}
+		<div
+			class="fixed inset-0 z-[100]"
+			onclick={() => (trackContextMenu = null)}
+			oncontextmenu={(e) => {
+				e.preventDefault();
+				trackContextMenu = null;
+			}}
+			role="presentation"
+		>
+			<div
+				style="left: {ctx.x}px; top: {ctx.y}px;"
+				class="fixed w-52 rounded-xl bg-neutral-900 border border-neutral-700/80 shadow-2xl p-1.5 text-xs text-neutral-200 space-y-0.5 z-[101]"
+				onclick={(e) => e.stopPropagation()}
+				role="menu"
+			>
+				<div class="px-2.5 py-1.5 border-b border-neutral-800 mb-1">
+					<div class="font-bold text-white truncate">{ctx.track.title}</div>
+					<div class="text-[10px] text-neutral-400 truncate">
+						{ctx.track.artist || ctx.album?.artist || 'Unknown Artist'}
+					</div>
+				</div>
+
+				<button
+					type="button"
+					onclick={() => {
+						player.playTrack(ctx.track, ctx.album, ctx.queue);
+						trackContextMenu = null;
+					}}
+					class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+				>
+					<Play class="w-3.5 h-3.5 text-emerald-400 fill-current" />
+					<span class="font-medium text-white">Play Now</span>
+				</button>
+
+				<button
+					type="button"
+					onclick={() => {
+						player.playNext(ctx.track);
+						triggerQueueToast(`Playing next: ${ctx.track.title}`);
+						trackContextMenu = null;
+					}}
+					class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+				>
+					<ListMusic class="w-3.5 h-3.5 text-emerald-400" />
+					<span>Play Next</span>
+				</button>
+
+				<button
+					type="button"
+					onclick={() => {
+						player.addToQueue(ctx.track);
+						triggerQueueToast(`Added to queue: ${ctx.track.title}`);
+						trackContextMenu = null;
+					}}
+					class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+				>
+					<ListPlus class="w-3.5 h-3.5 text-emerald-400" />
+					<span>Add to Queue</span>
+				</button>
+
+				<button
+					type="button"
+					onclick={() => {
+						openAddToPlaylist([ctx.track.id], ctx.track.title);
+						trackContextMenu = null;
+					}}
+					class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+				>
+					<Plus class="w-3.5 h-3.5 text-neutral-300" />
+					<span>Add to Playlist</span>
+				</button>
+
+				{#if ctx.track.album_id}
+					<div class="border-t border-neutral-800 my-1"></div>
+					<button
+						type="button"
+						onclick={() => {
+							openAlbumByIdFromStats(ctx.track.album_id);
+							trackContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<Disc3 class="w-3.5 h-3.5 text-neutral-400" />
+						<span>Go to Album</span>
+					</button>
+				{/if}
+
+				{#if ctx.track.artist || ctx.album?.artist}
+					<button
+						type="button"
+						onclick={() => {
+							openArtistByNameFromStats(ctx.track.artist || ctx.album?.artist || '');
+							trackContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<User class="w-3.5 h-3.5 text-neutral-400" />
+						<span>Go to Artist</span>
+					</button>
+				{/if}
+			</div>
+		</div>
+	{/if}
+
+	<!-- Queue Action Toast -->
+	{#if queueToast}
+		<div class="fixed bottom-24 left-1/2 -translate-x-1/2 z-[110] px-4 py-2 rounded-xl bg-neutral-900 border border-emerald-500/50 text-xs font-semibold text-emerald-300 shadow-2xl pointer-events-none">
+			{queueToast}
 		</div>
 	{/if}
 </div>

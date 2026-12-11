@@ -95,3 +95,14 @@ data class DownloadedTrackEntity(
     val quality: String = "original",
     val downloadedAt: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "pending_listening_events")
+data class PendingListeningEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val trackId: Int,
+    val listenedMs: Long,
+    val countedPlay: Boolean = false,
+    val completed: Boolean = false,
+    val skipped: Boolean = false,
+    val playedAtIso: String
+)

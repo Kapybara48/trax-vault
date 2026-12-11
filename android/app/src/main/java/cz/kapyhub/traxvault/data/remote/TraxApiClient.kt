@@ -226,6 +226,39 @@ class TraxApiClient(private val prefs: AppPreferences) {
         }
     }
 
+    suspend fun postListeningEvents(events: List<JsonObject>): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "${baseUrl()}/api/stats/listening"
+            val payload = buildJsonObject {
+                put("events", buildJsonArray { events.forEach { add(it) } })
+            }.toString()
+            val req = Request.Builder()
+                .url(url)
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+            okHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IOException("Stats post failed (HTTP ${resp.code})")
+            }
+        }
+    }
+
+    suspend fun fetchUserStats(range: String = "30d", songQuery: String? = null): Result<UserStatsResponse> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val encodedRange = java.net.URLEncoder.encode(range, "UTF-8")
+                val qParam = songQuery?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                    "&q=${java.net.URLEncoder.encode(it, "UTF-8")}"
+                } ?: ""
+                val url = "${baseUrl()}/api/stats/me?range=$encodedRange$qParam"
+                val req = Request.Builder().url(url).get().build()
+                okHttpClient.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) throw IOException("Fetch stats failed (HTTP ${resp.code})")
+                    json.decodeFromString<UserStatsResponse>(body)
+                }
+            }
+        }
+
     fun buildAudioStreamUrl(trackId: Int, quality: String, download: Boolean = false): String {
         val base = "${baseUrl()}/api/tracks/$trackId/audio"
         val params = mutableListOf<String>()

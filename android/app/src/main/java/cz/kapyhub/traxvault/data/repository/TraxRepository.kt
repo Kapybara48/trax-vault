@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import cz.kapyhub.traxvault.data.local.AlbumEntity
 import cz.kapyhub.traxvault.data.local.ArtistEntity
 import cz.kapyhub.traxvault.data.local.DownloadedTrackEntity
+import cz.kapyhub.traxvault.data.local.PendingListeningEventEntity
 import cz.kapyhub.traxvault.data.local.PlaylistEntity
 import cz.kapyhub.traxvault.data.local.PlaylistTrackEntity
 import cz.kapyhub.traxvault.data.local.TrackEntity
@@ -13,6 +14,7 @@ import cz.kapyhub.traxvault.data.local.TraxDao
 import cz.kapyhub.traxvault.data.prefs.AppPreferences
 import cz.kapyhub.traxvault.data.remote.LyricsResponse
 import cz.kapyhub.traxvault.data.remote.TraxApiClient
+import cz.kapyhub.traxvault.data.remote.UserStatsResponse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,9 +23,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.time.Instant
 
 class TraxRepository(
     private val context: Context,
@@ -151,8 +156,9 @@ class TraxRepository(
                 prefs.updateServerVersion(catalog.serverVersion)
                 prefs.updateLastSyncedAt(System.currentTimeMillis())
 
-                // Cache artist avatars to persistent local storage in background so they display offline
+                // Flush any offline-queued listening events & cache artist avatars in background
                 ioScope.launch {
+                    flushPendingListeningEvents()
                     artistEntities.forEach { artist ->
                         val url = artist.avatarUrl?.takeIf { it.isNotBlank() }
                             ?: artist.coverUrl?.takeIf { it.isNotBlank() }
@@ -329,5 +335,72 @@ class TraxRepository(
         return api.reorderPlaylistTracks(playlistId, trackIds).also {
             if (it.isSuccess) syncCatalog()
         }
+    }
+
+    // --- User Listening Statistics (online + offline Room queue) ---
+    fun recordOrQueueListeningEvent(
+        trackId: Int,
+        listenedMs: Long,
+        countedPlay: Boolean,
+        completed: Boolean,
+        skipped: Boolean
+    ) {
+        if (listenedMs < 1000L && !countedPlay && !completed && !skipped) return
+        val playedAtIso = Instant.now().toString()
+        ioScope.launch {
+            if (prefs.isConfigured()) {
+                val obj = buildJsonObject {
+                    put("trackId", trackId)
+                    put("listenedMs", listenedMs)
+                    put("countedPlay", countedPlay)
+                    put("completed", completed)
+                    put("skipped", skipped)
+                    put("source", "android")
+                    put("playedAt", playedAtIso)
+                }
+                val res = api.postListeningEvents(listOf(obj))
+                if (res.isSuccess) {
+                    flushPendingListeningEvents()
+                    return@launch
+                }
+            }
+            // Offline or server unreachable -> buffer safely in Room for later sync
+            dao.insertPendingListeningEvent(
+                PendingListeningEventEntity(
+                    trackId = trackId,
+                    listenedMs = listenedMs,
+                    countedPlay = countedPlay,
+                    completed = completed,
+                    skipped = skipped,
+                    playedAtIso = playedAtIso
+                )
+            )
+        }
+    }
+
+    suspend fun flushPendingListeningEvents() {
+        if (!prefs.isConfigured()) return
+        val pending = dao.getPendingListeningEvents()
+        if (pending.isEmpty()) return
+        val payloads = pending.map { ev ->
+            buildJsonObject {
+                put("trackId", ev.trackId)
+                put("listenedMs", ev.listenedMs)
+                put("countedPlay", ev.countedPlay)
+                put("completed", ev.completed)
+                put("skipped", ev.skipped)
+                put("source", "android")
+                put("playedAt", ev.playedAtIso)
+            }
+        }
+        val res = api.postListeningEvents(payloads)
+        if (res.isSuccess) {
+            dao.deletePendingListeningEvents(pending.map { it.id })
+        }
+    }
+
+    suspend fun fetchUserStats(range: String = "30d", songQuery: String? = null): Result<UserStatsResponse> {
+        flushPendingListeningEvents()
+        return api.fetchUserStats(range, songQuery)
     }
 }

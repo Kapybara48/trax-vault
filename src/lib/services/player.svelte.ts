@@ -80,6 +80,7 @@ class GlobalPlayer {
 	currentAlbum = $state<PlayerAlbum | null>(null);
 	activeQueue = $state<Track[]>([]);
 	queueIndex = $state<number>(-1);
+	userQueueCount = $state<number>(0);
 	isPlaying = $state<boolean>(false);
 	currentTime = $state<number>(0);
 	duration = $state<number>(0);
@@ -109,6 +110,116 @@ class GlobalPlayer {
 	private audioEl: HTMLAudioElement | null = null;
 	private lastSavedSessionTime = 0;
 	private lastNativePlaybackUpdateTime = 0;
+
+	// Listening statistics delta tracker (only counts active local audio playback)
+	private statsTrackId: number | null = null;
+	private statsTrackDurationMs = 0;
+	private statsPendingMs = 0;
+	private statsSessionTotalMs = 0;
+	private statsPlayCounted = false;
+	private statsCompletedCounted = false;
+	private statsLastTickMs = 0;
+	private statsUnloadBound = false;
+
+	private resetListeningSession(track: Track | null) {
+		this.statsTrackId = track ? track.id : null;
+		this.statsTrackDurationMs = track?.duration_ms && track.duration_ms > 0 ? track.duration_ms : 0;
+		this.statsPendingMs = 0;
+		this.statsSessionTotalMs = 0;
+		this.statsPlayCounted = false;
+		this.statsCompletedCounted = false;
+		this.statsLastTickMs = Date.now();
+	}
+
+	private tickListeningStats() {
+		if (!this.isPlaying || !this.localAudioEnabled || !this.currentTrack) {
+			this.statsLastTickMs = 0;
+			return;
+		}
+		const now = Date.now();
+		if (this.statsTrackId !== this.currentTrack.id) {
+			this.flushListeningStats(true, false);
+			this.resetListeningSession(this.currentTrack);
+			return;
+		}
+		if (this.statsTrackDurationMs <= 0 && this.duration > 0) {
+			this.statsTrackDurationMs = Math.round(this.duration * 1000);
+		}
+		if (this.statsLastTickMs > 0) {
+			const delta = now - this.statsLastTickMs;
+			if (delta > 0 && delta <= 2000) {
+				this.statsPendingMs += delta;
+				this.statsSessionTotalMs += delta;
+			}
+		}
+		this.statsLastTickMs = now;
+
+		if (this.statsPendingMs >= 30000) {
+			this.flushListeningStats(false, false);
+		}
+	}
+
+	private flushListeningStats(isEndingTrack: boolean, useBeacon: boolean) {
+		if (!this.statsTrackId) return;
+		const trackId = this.statsTrackId;
+		const pendingMs = Math.round(this.statsPendingMs);
+		const durMs = this.statsTrackDurationMs || (this.duration > 0 ? Math.round(this.duration * 1000) : 0);
+
+		const playThresholdMs = durMs > 0 ? Math.min(30000, durMs * 0.5) : 30000;
+		const completeThresholdMs = durMs > 0 ? durMs * 0.8 : 120000;
+
+		let countedPlay = false;
+		if (!this.statsPlayCounted && this.statsSessionTotalMs >= playThresholdMs) {
+			countedPlay = true;
+			this.statsPlayCounted = true;
+		}
+
+		let completed = false;
+		if (!this.statsCompletedCounted && this.statsSessionTotalMs >= completeThresholdMs) {
+			completed = true;
+			this.statsCompletedCounted = true;
+		}
+
+		const skipped =
+			isEndingTrack &&
+			!this.statsPlayCounted &&
+			this.statsSessionTotalMs >= 1000 &&
+			this.statsSessionTotalMs < 30000;
+
+		if (pendingMs >= 1000 || countedPlay || completed || skipped) {
+			this.statsPendingMs = 0;
+			const payload = JSON.stringify({
+				trackId,
+				listenedMs: pendingMs,
+				countedPlay,
+				completed,
+				skipped,
+				source: 'web'
+			});
+
+			if (useBeacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+				try {
+					navigator.sendBeacon('/api/stats/listening', new Blob([payload], { type: 'application/json' }));
+				} catch {}
+			} else if (typeof fetch !== 'undefined') {
+				fetch('/api/stats/listening', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: payload,
+					keepalive: useBeacon
+				}).catch(() => {});
+			}
+		}
+
+		if (isEndingTrack) {
+			this.statsTrackId = null;
+			this.statsPendingMs = 0;
+			this.statsSessionTotalMs = 0;
+			this.statsPlayCounted = false;
+			this.statsCompletedCounted = false;
+			this.statsLastTickMs = 0;
+		}
+	}
 
 	private persistSessionSnapshot() {
 		if (typeof localStorage === 'undefined' || !this.currentTrack) return;
@@ -302,6 +413,7 @@ class GlobalPlayer {
 
 			// Throttled persistence: save position every 1 second while playing
 			const now = Date.now();
+			this.tickListeningStats();
 			if (now - this.lastSavedSessionTime > 1000) {
 				this.lastSavedSessionTime = now;
 				this.persistSessionSnapshot();
@@ -331,6 +443,7 @@ class GlobalPlayer {
 			}
 			this.audioUnlockRequired = false;
 			this.isPlaying = true;
+			this.statsLastTickMs = Date.now();
 			this.updatePlaybackState('playing');
 		};
 
@@ -341,6 +454,7 @@ class GlobalPlayer {
 			}
 			this.audioUnlockRequired = false;
 			this.isPlaying = true;
+			this.statsLastTickMs = Date.now();
 			this.updatePlaybackState('playing');
 		};
 
@@ -350,6 +464,9 @@ class GlobalPlayer {
 			if (!this.localAudioEnabled || this.isApplyingRemoteState || this.audioUnlockRequired) {
 				return;
 			}
+			this.tickListeningStats();
+			this.flushListeningStats(false, false);
+			this.statsLastTickMs = 0;
 			this.isPlaying = false;
 			this.updatePlaybackState('paused');
 		};
@@ -362,10 +479,26 @@ class GlobalPlayer {
 
 		el.onended = () => {
 			if (!this.localAudioEnabled) return;
+			this.tickListeningStats();
+			this.flushListeningStats(true, false);
 			this.isPlaying = false;
 			this.updatePlaybackState('paused');
 			this.handleTrackEnded();
 		};
+
+		if (!this.statsUnloadBound && typeof window !== 'undefined') {
+			this.statsUnloadBound = true;
+			window.addEventListener('beforeunload', () => {
+				this.tickListeningStats();
+				this.flushListeningStats(false, true);
+			});
+			document.addEventListener('visibilitychange', () => {
+				if (document.visibilityState === 'hidden') {
+					this.tickListeningStats();
+					this.flushListeningStats(false, true);
+				}
+			});
+		}
 
 		this.setupMediaSession();
 	}
@@ -1374,23 +1507,44 @@ class GlobalPlayer {
 		this.updateNativePlaybackState();
 	}
 
-	playTrack(track: Track, album?: PlayerAlbum, queue?: Track[]) {
+	playTrack(track: Track, album?: PlayerAlbum, queue?: Track[], explicitIndex?: number) {
+		// Flush previous track's listening stats before switching
+		if (this.statsTrackId && this.statsTrackId !== track.id) {
+			this.tickListeningStats();
+			this.flushListeningStats(true, false);
+		}
+		this.resetListeningSession(track);
+
+		const isSameQueueRef = Boolean(queue && queue === this.activeQueue);
 		this.currentTrack = track;
 		if (album) {
 			this.currentAlbum = album;
 		}
 
 		if (queue && queue.length > 0) {
-			this.activeQueue = queue;
+			if (!isSameQueueRef) {
+				this.activeQueue = [...queue];
+				this.userQueueCount = 0;
+			}
 		} else if (this.currentAlbum && this.currentAlbum.tracks.length > 0) {
-			this.activeQueue = this.currentAlbum.tracks;
+			this.activeQueue = [...this.currentAlbum.tracks];
+			this.userQueueCount = 0;
 		} else if (this.activeQueue.length === 0 || !this.activeQueue.some((t) => t.id === track.id)) {
 			this.activeQueue = [track];
+			this.userQueueCount = 0;
 		}
 
-		this.queueIndex = this.activeQueue.findIndex((t) => t.id === track.id);
-		if (this.queueIndex === -1 && this.activeQueue.length > 0) {
-			this.queueIndex = 0;
+		if (
+			typeof explicitIndex === 'number' &&
+			explicitIndex >= 0 &&
+			explicitIndex < this.activeQueue.length
+		) {
+			this.queueIndex = explicitIndex;
+		} else {
+			this.queueIndex = this.activeQueue.findIndex((t) => t.id === track.id);
+			if (this.queueIndex === -1 && this.activeQueue.length > 0) {
+				this.queueIndex = 0;
+			}
 		}
 
 		if (this.historyTrackIds.length > 50) this.historyTrackIds.shift();
@@ -1566,12 +1720,115 @@ class GlobalPlayer {
 		this.nextTrack();
 	}
 
+	addToQueue(track: Track) {
+		if (!this.currentTrack || this.activeQueue.length === 0) {
+			this.playTrack(track, undefined, [track], 0);
+			return;
+		}
+		const curIdx = Math.max(0, this.queueIndex);
+		const insertIdx = Math.min(curIdx + 1 + this.userQueueCount, this.activeQueue.length);
+		const nextQueue = [...this.activeQueue];
+		nextQueue.splice(insertIdx, 0, track);
+		this.activeQueue = nextQueue;
+		this.userQueueCount += 1;
+		this.persistSessionSnapshot();
+		this.broadcastPlaybackState(false);
+	}
+
+	playNext(track: Track) {
+		if (!this.currentTrack || this.activeQueue.length === 0) {
+			this.playTrack(track, undefined, [track], 0);
+			return;
+		}
+		const curIdx = Math.max(0, this.queueIndex);
+		const insertIdx = Math.min(curIdx + 1, this.activeQueue.length);
+		const nextQueue = [...this.activeQueue];
+		nextQueue.splice(insertIdx, 0, track);
+		this.activeQueue = nextQueue;
+		this.userQueueCount += 1;
+		this.persistSessionSnapshot();
+		this.broadcastPlaybackState(false);
+	}
+
+	clearUserQueue() {
+		if (this.userQueueCount <= 0) return;
+		const start = Math.max(0, this.queueIndex) + 1;
+		const nextQueue = [...this.activeQueue];
+		nextQueue.splice(start, this.userQueueCount);
+		this.activeQueue = nextQueue;
+		this.userQueueCount = 0;
+		this.persistSessionSnapshot();
+		this.broadcastPlaybackState(false);
+	}
+
+	removeFromQueue(absIndex: number) {
+		if (absIndex < 0 || absIndex >= this.activeQueue.length || absIndex === this.queueIndex) return;
+		const curIdx = Math.max(0, this.queueIndex);
+		if (absIndex > curIdx && absIndex <= curIdx + this.userQueueCount) {
+			this.userQueueCount = Math.max(0, this.userQueueCount - 1);
+		} else if (absIndex < curIdx) {
+			this.queueIndex = Math.max(0, this.queueIndex - 1);
+		}
+		const nextQueue = [...this.activeQueue];
+		nextQueue.splice(absIndex, 1);
+		this.activeQueue = nextQueue;
+		this.persistSessionSnapshot();
+		this.broadcastPlaybackState(false);
+	}
+
+	jumpToQueueIndex(absIndex: number) {
+		if (absIndex < 0 || absIndex >= this.activeQueue.length) return;
+		const curIdx = Math.max(0, this.queueIndex);
+		if (absIndex > curIdx && this.userQueueCount > 0) {
+			this.userQueueCount = Math.max(0, this.userQueueCount - (absIndex - curIdx));
+		} else if (absIndex < curIdx) {
+			this.userQueueCount = 0;
+		}
+		const target = this.activeQueue[absIndex];
+		if (target) {
+			this.playTrack(target, this.currentAlbum || undefined, this.activeQueue, absIndex);
+		}
+	}
+
+	reorderQueue(fromAbsIndex: number, toAbsIndex: number) {
+		const curIdx = Math.max(0, this.queueIndex);
+		if (
+			fromAbsIndex <= curIdx ||
+			toAbsIndex <= curIdx ||
+			fromAbsIndex >= this.activeQueue.length ||
+			toAbsIndex >= this.activeQueue.length ||
+			fromAbsIndex === toAbsIndex
+		) {
+			return;
+		}
+		const userEnd = curIdx + this.userQueueCount;
+		const wasUser = fromAbsIndex <= userEnd;
+		const destInUser = toAbsIndex <= userEnd;
+
+		const nextQueue = [...this.activeQueue];
+		const [moved] = nextQueue.splice(fromAbsIndex, 1);
+		nextQueue.splice(toAbsIndex, 0, moved);
+		this.activeQueue = nextQueue;
+
+		if (wasUser && !destInUser) {
+			this.userQueueCount = Math.max(0, this.userQueueCount - 1);
+		} else if (!wasUser && destInUser) {
+			this.userQueueCount += 1;
+		}
+
+		this.persistSessionSnapshot();
+		this.broadcastPlaybackState(false);
+	}
+
 	nextTrack() {
 		if (!this.activeQueue.length) return;
 
 		let nextIdx = this.queueIndex + 1;
 
-		if (this.shuffleEnabled && this.activeQueue.length > 1) {
+		// Primary User Queue always plays next in exact FIFO order even when shuffle is active
+		if (this.userQueueCount > 0 && nextIdx < this.activeQueue.length) {
+			this.userQueueCount = Math.max(0, this.userQueueCount - 1);
+		} else if (this.shuffleEnabled && this.activeQueue.length > 1) {
 			let rand = Math.floor(Math.random() * this.activeQueue.length);
 			if (rand === this.queueIndex) {
 				rand = (rand + 1) % this.activeQueue.length;
@@ -1591,7 +1848,7 @@ class GlobalPlayer {
 
 		const next = this.activeQueue[nextIdx];
 		if (next) {
-			this.playTrack(next, this.currentAlbum || undefined, this.activeQueue);
+			this.playTrack(next, this.currentAlbum || undefined, this.activeQueue, nextIdx);
 		}
 	}
 
@@ -1612,9 +1869,10 @@ class GlobalPlayer {
 			}
 		}
 
+		this.userQueueCount = 0;
 		const prev = this.activeQueue[prevIdx];
 		if (prev) {
-			this.playTrack(prev, this.currentAlbum || undefined, this.activeQueue);
+			this.playTrack(prev, this.currentAlbum || undefined, this.activeQueue, prevIdx);
 		}
 	}
 

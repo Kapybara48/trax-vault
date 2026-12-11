@@ -50,13 +50,15 @@ function isNonAdminAllowedApi(path: string, method: string): boolean {
 		return true;
 	}
 
-	// Mobile catalog, Live Sync, Playlists, APK download
+	// Mobile catalog, Live Sync, Playlists, User Listening Stats, APK download
 	if (
 		(path === '/api/mobile/catalog' && isReadOnly) ||
 		path === '/api/sync' ||
 		path === '/api/sync/stream' ||
 		path === '/api/playlists' ||
 		path.startsWith('/api/playlists/') ||
+		(path === '/api/stats/listening' && m === 'POST') ||
+		(path === '/api/stats/me' && isReadOnly) ||
 		(path === '/api/apk' && isReadOnly)
 	) {
 		return true;

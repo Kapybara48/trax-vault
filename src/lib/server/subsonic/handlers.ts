@@ -11,6 +11,7 @@ import {
 	getAllGenres,
 	getAlbums,
 	recordTrackPlay,
+	recordListeningEvent,
 	starItem,
 	unstarItem,
 	isItemStarred,
@@ -1109,13 +1110,25 @@ export const subsonicHandlers: Record<
 		return { data: {} };
 	},
 
-	scrobble: async (params) => {
+	scrobble: async (params, user) => {
 		const rawId = (params.id || '').toString().replace(/^[a-z]+-/, '');
 		const songId = parseInt(rawId, 10);
 		const submission = params.submission === 'true' || params.submission === true || params.submission === '1';
 
 		if (!isNaN(songId) && submission) {
-			recordTrackPlay(songId);
+			const track = getTrackById(songId);
+			if (track && user?.id) {
+				recordListeningEvent({
+					userId: user.id,
+					trackId: songId,
+					listenedMs: track.duration_ms || 180000,
+					countedPlay: true,
+					completed: true,
+					source: 'subsonic'
+				});
+			} else {
+				recordTrackPlay(songId);
+			}
 		}
 
 		return { data: {} };
