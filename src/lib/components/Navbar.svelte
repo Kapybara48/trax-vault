@@ -14,7 +14,8 @@
 		Tag,
 		ExternalLink,
 		Mic,
-		ListMusic
+		ListMusic,
+		BarChart3
 	} from '@lucide/svelte';
 
 	interface Props {
@@ -109,6 +110,14 @@
 					<span>Player</span>
 				</a>
 
+				<a
+					href="/stats"
+					class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-medium transition {currentPath.startsWith('/stats') ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shadow-sm' : 'text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200'}"
+				>
+					<BarChart3 class="h-4 w-4 text-emerald-400" />
+					<span>Stats</span>
+				</a>
+
 				{#if isAdmin}
 					<a
 						href="/issues"
@@ -166,24 +175,14 @@
 
 			{#if user && !authDisabled}
 				<div class="flex items-center gap-1.5 {isAdmin ? 'pl-2 border-l border-neutral-800' : ''}">
-					{#if isAdmin}
-						<a
-							href="/settings"
-							class="flex items-center gap-1.5 text-xs font-medium text-neutral-300 bg-neutral-900 border border-neutral-800 rounded-xl px-2 sm:px-2.5 py-1.5 hover:border-emerald-600/50 hover:text-white transition"
-							title="Account Settings ({user.username})"
-						>
-							<UserIcon class="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-							<span class="truncate max-w-[60px] xs:max-w-[80px] sm:max-w-[120px]">{user.username}</span>
-						</a>
-					{:else}
-						<div
-							class="flex items-center gap-1.5 text-xs font-medium text-neutral-300 bg-neutral-900 border border-neutral-800 rounded-xl px-2 sm:px-2.5 py-1.5"
-							title={user.username}
-						>
-							<UserIcon class="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-							<span class="truncate max-w-[60px] xs:max-w-[80px] sm:max-w-[120px]">{user.username}</span>
-						</div>
-					{/if}
+					<a
+						href="/settings"
+						class="flex items-center gap-1.5 text-xs font-medium text-neutral-300 bg-neutral-900 border border-neutral-800 rounded-xl px-2 sm:px-2.5 py-1.5 hover:border-emerald-600/50 hover:text-white transition"
+						title="Account Settings ({user.username})"
+					>
+						<UserIcon class="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+						<span class="truncate max-w-[60px] xs:max-w-[80px] sm:max-w-[120px]">{user.username}</span>
+					</a>
 
 					<button
 						type="button"
@@ -267,7 +266,7 @@
 			</a>
 		</div>
 	{:else}
-		<div class="grid grid-cols-2 md:hidden border-t border-neutral-800/80 px-2 py-1 bg-neutral-950 text-center select-none">
+		<div class="grid grid-cols-4 md:hidden border-t border-neutral-800/80 px-2 py-1 bg-neutral-950 text-center select-none">
 			<a
 				href="/player"
 				data-sveltekit-preload-data="off"
@@ -275,6 +274,20 @@
 			>
 				<Disc3 class="h-4 w-4 {currentPath.startsWith('/player') ? 'text-emerald-400 animate-spin-slow' : ''}" />
 				<span>Player</span>
+			</a>
+			<a
+				href="/stats"
+				class="flex flex-col items-center gap-0.5 py-1 text-[10px] font-medium transition {currentPath.startsWith('/stats') ? 'text-emerald-400 font-semibold' : 'text-neutral-400 hover:text-neutral-200'}"
+			>
+				<BarChart3 class="h-4 w-4 {currentPath.startsWith('/stats') ? 'text-emerald-400' : ''}" />
+				<span>Stats</span>
+			</a>
+			<a
+				href="/settings"
+				class="flex flex-col items-center gap-0.5 py-1 text-[10px] font-medium transition {currentPath.startsWith('/settings') ? 'text-emerald-400 font-semibold' : 'text-neutral-400 hover:text-neutral-200'}"
+			>
+				<SettingsIcon class="h-4 w-4 {currentPath.startsWith('/settings') ? 'text-emerald-400' : ''}" />
+				<span>Settings</span>
 			</a>
 			<button
 				type="button"

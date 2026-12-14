@@ -2019,7 +2019,8 @@
 									max={player.duration || 100}
 									value={player.currentTime}
 									oninput={(e) => player.seekTo(parseFloat(e.currentTarget.value))}
-									class="w-full h-1.5 bg-neutral-800 rounded-lg appearance-none cursor-pointer accent-emerald-500 focus:outline-none"
+									style="--slider-progress: {player.duration > 0 ? Math.min(100, Math.max(0, (player.currentTime / player.duration) * 100)) : 0}%"
+									class="w-full cursor-pointer focus:outline-none slider-compact"
 								/>
 							</div>
 							<div class="flex justify-between text-[10px] font-mono text-neutral-400">
@@ -2111,7 +2112,8 @@
 								step="0.01"
 								value={player.isMuted ? 0 : player.volume}
 								oninput={(e) => player.setVolume(parseFloat(e.currentTarget.value))}
-								class="w-full h-1 bg-neutral-800 rounded-lg appearance-none cursor-pointer accent-emerald-500"
+								style="--slider-progress: {(player.isMuted ? 0 : player.volume) * 100}%"
+								class="w-full cursor-pointer focus:outline-none slider-compact"
 							/>
 						</div>
 
@@ -2754,15 +2756,13 @@
 								</div>
 							</div>
 						</div>
-						{#if isAdmin}
-							<a
-								href="/settings"
-								class="p-2 rounded-lg bg-neutral-800/80 hover:bg-neutral-700 text-neutral-300 hover:text-white transition cursor-pointer shrink-0"
-								title="Open Full Settings"
-							>
-								<Settings class="w-4 h-4" />
-							</a>
-						{/if}
+						<a
+							href="/settings"
+							class="p-2 rounded-lg bg-neutral-800/80 hover:bg-neutral-700 text-neutral-300 hover:text-white transition cursor-pointer shrink-0"
+							title="Open Account Settings"
+						>
+							<Settings class="w-4 h-4" />
+						</a>
 					</div>
 
 					{#if isAdmin}
@@ -2942,41 +2942,38 @@
 
 					<!-- Links & Shortcuts -->
 					<div class="p-2 rounded-xl bg-neutral-950/70 border border-neutral-800/80 space-y-1 shadow-md">
-						{#if isAdmin}
-							<a
-								href="/settings"
-								class="w-full flex items-center justify-between p-2.5 rounded-lg hover:bg-neutral-800/60 text-xs font-semibold text-neutral-300 hover:text-white transition"
-							>
-								<div class="flex items-center gap-2.5">
-									<Shield class="w-4 h-4 text-emerald-400" />
-									<span>Account & Password Settings</span>
-								</div>
-								<ExternalLink class="w-3.5 h-3.5 text-neutral-500" />
-							</a>
+						<a
+							href="/settings"
+							class="w-full flex items-center justify-between p-2.5 rounded-lg hover:bg-neutral-800/60 text-xs font-semibold text-neutral-300 hover:text-white transition"
+						>
+							<div class="flex items-center gap-2.5">
+								<Shield class="w-4 h-4 text-emerald-400" />
+								<span>Account &amp; Password Settings</span>
+							</div>
+							<ExternalLink class="w-3.5 h-3.5 text-neutral-500" />
+						</a>
 
-							<a
-								href="/settings?tab=subsonic"
-								class="w-full flex items-center justify-between p-2.5 rounded-lg hover:bg-neutral-800/60 text-xs font-semibold text-neutral-300 hover:text-white transition"
-							>
-								<div class="flex items-center gap-2.5">
-									<Radio class="w-4 h-4 text-purple-400" />
-									<span>Subsonic & Mobile Apps (Symfonium/Feishin)</span>
-								</div>
-								<ExternalLink class="w-3.5 h-3.5 text-neutral-500" />
-							</a>
-						{/if}
+						<a
+							href="/settings?tab=subsonic"
+							class="w-full flex items-center justify-between p-2.5 rounded-lg hover:bg-neutral-800/60 text-xs font-semibold text-neutral-300 hover:text-white transition"
+						>
+							<div class="flex items-center gap-2.5">
+								<Radio class="w-4 h-4 text-purple-400" />
+								<span>Subsonic &amp; Mobile Apps (Symfonium/Feishin)</span>
+							</div>
+							<ExternalLink class="w-3.5 h-3.5 text-neutral-500" />
+						</a>
 
-						<button
-							type="button"
-							onclick={() => { showStatsView = true; mobilePlayerTab = 'tracks'; }}
-							class="w-full flex items-center justify-between p-2.5 rounded-lg hover:bg-neutral-800/60 text-xs font-semibold text-neutral-300 hover:text-white transition cursor-pointer"
+						<a
+							href="/stats"
+							class="w-full flex items-center justify-between p-2.5 rounded-lg hover:bg-neutral-800/60 text-xs font-semibold text-neutral-300 hover:text-white transition"
 						>
 							<div class="flex items-center gap-2.5">
 								<BarChart3 class="w-4 h-4 text-emerald-400" />
 								<span>Your Listening Statistics</span>
 							</div>
 							<ExternalLink class="w-3.5 h-3.5 text-neutral-500" />
-						</button>
+						</a>
 
 						<button
 							type="button"
@@ -3140,17 +3137,6 @@
 					</div>
 
 					<div class="flex items-center gap-1.5">
-						<!-- "My Stats" Button -->
-						<button
-							type="button"
-							onclick={() => { showStatsView = !showStatsView; if (showStatsView) mobilePlayerTab = 'tracks'; }}
-							class="flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition cursor-pointer {showStatsView ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' : 'bg-neutral-800/90 border-neutral-700/80 text-neutral-300 hover:text-white hover:bg-neutral-700'}"
-							title="Listening Statistics"
-						>
-							<BarChart3 class="w-3 h-3 text-emerald-400" />
-							<span class="hidden lg:inline">Stats</span>
-						</button>
-
 						<!-- "Download Library" Button -->
 						<button
 							type="button"
@@ -5608,27 +5594,16 @@
 						max={player.duration || 100}
 						value={player.currentTime}
 						oninput={(e) => player.seekTo(parseFloat(e.currentTarget.value))}
-						class="w-full h-1 bg-neutral-800 hover:bg-neutral-700 rounded-lg appearance-none cursor-pointer accent-emerald-500 slider-compact"
+						style="--slider-progress: {player.duration > 0 ? Math.min(100, Math.max(0, (player.currentTime / player.duration) * 100)) : 0}%"
+						class="w-full cursor-pointer focus:outline-none slider-compact"
 					/>
 				</div>
 				<span class="w-9 text-left tabular-nums">{formatTime(player.duration)}</span>
 			</div>
 		</div>
 
-		<!-- Right Side Utilities (Stats, Lyrics Drawer Toggle, Queue, Volume) -->
-		<div class="hidden sm:flex items-center justify-end gap-2 md:gap-3 sm:w-1/4 sm:min-w-[120px] md:min-w-[160px] max-w-[320px]">
-			<!-- Listening Stats Toggle -->
-			<button
-				type="button"
-				onclick={() => (showStatsView = !showStatsView)}
-				class="p-2 rounded-xl transition cursor-pointer border {showStatsView
-					? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-md'
-					: 'bg-neutral-800/80 text-neutral-400 border-neutral-700/60 hover:text-white hover:bg-neutral-700'}"
-				title="Your Listening Statistics"
-			>
-				<BarChart3 class="w-4 h-4" />
-			</button>
-
+		<!-- Right Side Utilities (Lyrics Drawer Toggle, Queue, Volume) -->
+		<div class="hidden sm:flex items-center justify-end gap-2 md:gap-3 sm:w-1/4 sm:min-w-[120px] md:min-w-[160px] max-w-[280px]">
 			<!-- Lyrics Drawer Toggle -->
 			<button
 				type="button"
@@ -5704,7 +5679,8 @@
 					step="0.01"
 					value={player.isMuted ? 0 : player.volume}
 					oninput={(e) => player.setVolume(parseFloat(e.currentTarget.value))}
-					class="w-16 sm:w-20 h-1 bg-neutral-800 hover:bg-neutral-700 rounded-lg appearance-none cursor-pointer accent-emerald-500 slider-compact"
+					style="--slider-progress: {(player.isMuted ? 0 : player.volume) * 100}%"
+					class="w-16 sm:w-20 cursor-pointer focus:outline-none slider-compact"
 				/>
 			</div>
 		</div>

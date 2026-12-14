@@ -9,25 +9,34 @@ body {
 	height: 100%;
 }
 
-/* Sleek, proportional slider thumbs for player scrubbers and volume faders */
+/* Sleek, proportional slider thumbs for player scrubbers and volume faders (Chromium + Firefox) */
 input[type='range'].slider-compact {
 	-webkit-appearance: none;
 	appearance: none;
+	height: 4px;
+	border-radius: 9999px;
+	background: linear-gradient(
+		to right,
+		#10b981 var(--slider-progress, 0%),
+		#262626 var(--slider-progress, 0%)
+	);
 }
 
 input[type='range'].slider-compact::-webkit-slider-runnable-track {
 	height: 4px;
 	border-radius: 9999px;
+	background: transparent;
 }
 
 input[type='range'].slider-compact::-moz-range-track {
 	height: 4px;
 	border-radius: 9999px;
+	background: transparent;
 }
 
 input[type='range'].slider-compact::-moz-range-progress {
 	background-color: #10b981;
-	height: 100%;
+	height: 4px;
 	border-radius: 9999px;
 }
 
@@ -36,6 +45,7 @@ input[type='range'].slider-compact::-webkit-slider-thumb {
 	appearance: none;
 	width: 10px;
 	height: 10px;
+	margin-top: -3px;
 	border-radius: 9999px;
 	background: #10b981;
 	cursor: pointer;

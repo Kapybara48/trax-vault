@@ -138,7 +138,8 @@
 						step="0.1"
 						value={player.currentTime}
 						oninput={(e) => player.seekTo(parseFloat(e.currentTarget.value))}
-						class="w-full h-1 bg-neutral-800 hover:bg-neutral-700 rounded-lg appearance-none cursor-pointer accent-emerald-500 slider-compact"
+						style="--slider-progress: {player.duration > 0 ? Math.min(100, Math.max(0, (player.currentTime / player.duration) * 100)) : 0}%"
+						class="w-full cursor-pointer focus:outline-none slider-compact"
 					/>
 				</div>
 				<span class="w-7 sm:w-8 text-left shrink-0">{formatTime(player.duration)}</span>
@@ -171,7 +172,8 @@
 					step="0.01"
 					value={player.isMuted ? 0 : player.volume}
 					oninput={(e) => player.setVolume(parseFloat(e.currentTarget.value))}
-					class="w-14 sm:w-20 h-1 bg-neutral-800 hover:bg-neutral-700 rounded-lg appearance-none cursor-pointer accent-emerald-500 hidden md:block slider-compact"
+					style="--slider-progress: {(player.isMuted ? 0 : player.volume) * 100}%"
+					class="w-14 sm:w-20 cursor-pointer focus:outline-none hidden md:block slider-compact"
 					title="Volume"
 				/>
 			</div>

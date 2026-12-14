@@ -19,11 +19,14 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		? (db.prepare('SELECT subsonic_secret FROM users WHERE id = ?').get(locals.user.id) as { subsonic_secret?: string })
 		: null;
 
-	const totalUsers = (db.prepare('SELECT COUNT(*) as count FROM users').get() as { count: number })?.count || 0;
+	const isAdmin = Boolean(locals.authDisabled || locals.user.role === 'admin');
+	const totalUsers = isAdmin
+		? (db.prepare('SELECT COUNT(*) as count FROM users').get() as { count: number })?.count || 0
+		: 0;
 	const subsonicUrl = `${url.protocol}//${url.host}`;
 	const serverBaseUrl = `${url.protocol}//${url.host}`;
 	const registrationDisabled = isRegistrationDisabled();
-	const allUsers = (locals.user.role === 'admin' && locals.user.id) ? getAllUsers() : [];
+	const allUsers = isAdmin && locals.user.id ? getAllUsers() : [];
 
 	return {
 		account: userDetails || locals.user,
@@ -39,13 +42,19 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			appVersion: APP_VERSION,
 			schemaVersion: CURRENT_SCHEMA_VERSION,
 			minCompatibleVersion: MIN_COMPATIBLE_VERSION,
-			metadata: getSystemMetadata()
+			metadata: isAdmin ? getSystemMetadata() : {}
 		},
-		env: {
-			dataDir: process.env.DATA_DIR || './data',
-			musicDir: process.env.MUSIC_DIR || process.env.MUSIC_PATH || './music',
-			nodeEnv: process.env.NODE_ENV || 'development'
-		}
+		env: isAdmin
+			? {
+					dataDir: process.env.DATA_DIR || './data',
+					musicDir: process.env.MUSIC_DIR || process.env.MUSIC_PATH || './music',
+					nodeEnv: process.env.NODE_ENV || 'development'
+				}
+			: {
+					dataDir: '',
+					musicDir: '',
+					nodeEnv: ''
+				}
 	};
 };
 

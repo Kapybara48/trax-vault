@@ -517,16 +517,18 @@
 					<Radio class="w-4 h-4" />
 					<span>Subsonic</span>
 				</button>
-				<button
-					type="button"
-					onclick={() => (activeTab = 'system')}
-					class="flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold shrink-0 transition cursor-pointer {activeTab === 'system'
-						? 'bg-emerald-500 text-neutral-950 shadow-md'
-						: 'bg-neutral-900 border border-neutral-800 text-neutral-300'}"
-				>
-					<HardDrive class="w-4 h-4" />
-					<span>System</span>
-				</button>
+				{#if data.account?.role === 'admin'}
+					<button
+						type="button"
+						onclick={() => (activeTab = 'system')}
+						class="flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold shrink-0 transition cursor-pointer {activeTab === 'system'
+							? 'bg-emerald-500 text-neutral-950 shadow-md'
+							: 'bg-neutral-900 border border-neutral-800 text-neutral-300'}"
+					>
+						<HardDrive class="w-4 h-4" />
+						<span>System</span>
+					</button>
+				{/if}
 			</div>
 
 			<!-- Desktop Vertical List -->
@@ -590,23 +592,25 @@
 					</div>
 				</button>
 
-				<button
-					type="button"
-					onclick={() => (activeTab = 'system')}
-					class="w-full flex items-center justify-between p-3 rounded-md text-left text-xs transition cursor-pointer {activeTab === 'system'
-						? 'bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 font-bold shadow-md'
-						: 'text-neutral-400 hover:text-white hover:bg-neutral-800/60 border border-transparent font-medium'}"
-				>
-					<div class="flex items-center gap-3">
-						<div class="w-7 h-7 rounded-lg flex items-center justify-center {activeTab === 'system' ? 'bg-emerald-500 text-neutral-950' : 'bg-neutral-800 text-neutral-400'}">
-							<HardDrive class="w-4 h-4" />
+				{#if data.account?.role === 'admin'}
+					<button
+						type="button"
+						onclick={() => (activeTab = 'system')}
+						class="w-full flex items-center justify-between p-3 rounded-md text-left text-xs transition cursor-pointer {activeTab === 'system'
+							? 'bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 font-bold shadow-md'
+							: 'text-neutral-400 hover:text-white hover:bg-neutral-800/60 border border-transparent font-medium'}"
+					>
+						<div class="flex items-center gap-3">
+							<div class="w-7 h-7 rounded-lg flex items-center justify-center {activeTab === 'system' ? 'bg-emerald-500 text-neutral-950' : 'bg-neutral-800 text-neutral-400'}">
+								<HardDrive class="w-4 h-4" />
+							</div>
+							<div>
+								<div class="text-xs font-semibold {activeTab === 'system' ? 'text-white' : 'text-neutral-200'}">System</div>
+								<div class="text-[10px] text-neutral-500">Version & storage paths</div>
+							</div>
 						</div>
-						<div>
-							<div class="text-xs font-semibold {activeTab === 'system' ? 'text-white' : 'text-neutral-200'}">System</div>
-							<div class="text-[10px] text-neutral-500">Version & storage paths</div>
-						</div>
-					</div>
-				</button>
+					</button>
+				{/if}
 			</div>
 		</div>
 
@@ -1268,7 +1272,7 @@
 				</div>
 
 			<!-- TAB 4: SYSTEM INFORMATION -->
-			{:else if activeTab === 'system'}
+			{:else if activeTab === 'system' && data.account?.role === 'admin'}
 				<div class="rounded-lg border border-neutral-800 bg-neutral-900/60 p-6 sm:p-8 backdrop-blur-xl shadow-xl space-y-5">
 					<div class="flex items-center gap-3 border-b border-neutral-800/80 pb-5">
 						<div class="flex h-10 w-10 items-center justify-center rounded-md bg-neutral-800 border border-neutral-700 text-emerald-400">

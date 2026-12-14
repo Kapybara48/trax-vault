@@ -160,15 +160,21 @@ export async function handle({
 			throw redirect(303, isAdmin ? '/' : '/player');
 		}
 
-		// Non-admin users can ONLY access /player and player-related API endpoints
+		// Non-admin users can ONLY access /player, /stats, /settings (account-only), and player-related APIs
 		if (!isAdmin) {
 			if (path.startsWith('/api/')) {
 				if (!isNonAdminAllowedApi(path, event.request.method)) {
 					return json({ error: 'Forbidden. Admin access required.' }, { status: 403 });
 				}
 			} else {
-				const isPlayerRoute = path === '/player' || path.startsWith('/player/');
-				if (!isPlayerRoute) {
+				const isAllowedPage =
+					path === '/player' ||
+					path.startsWith('/player/') ||
+					path === '/stats' ||
+					path.startsWith('/stats/') ||
+					path === '/settings' ||
+					path.startsWith('/settings/');
+				if (!isAllowedPage) {
 					throw redirect(303, '/player');
 				}
 			}
