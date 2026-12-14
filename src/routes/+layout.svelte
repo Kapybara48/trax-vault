@@ -15,6 +15,7 @@
 	const currentPath = $derived(page.url.pathname);
 	const isAuthPage = $derived(currentPath === '/login' || currentPath === '/setup' || currentPath === '/register');
 	const isPlayerPage = $derived(currentPath.startsWith('/player'));
+	const isLrcMakerPage = $derived(currentPath.startsWith('/lrc-maker'));
 
 	let audioElement = $state<HTMLAudioElement | null>(null);
 
@@ -25,7 +26,11 @@
 	});
 
 	function handleGlobalKeyDown(e: KeyboardEvent) {
-		if (isPlayerPage) return;
+		// /player has its own keyboard shortcuts, /lrc-maker uses Space for lyrics syncing, and auth pages have no player
+		if (isPlayerPage || isLrcMakerPage || isAuthPage) return;
+
+		// Only intercept Space when the mini-player is actually visible on screen
+		if (!player.currentTrack) return;
 
 		const target = e.target as HTMLElement | null;
 		const isRangeSlider = target?.tagName === 'INPUT' && (target as HTMLInputElement).type === 'range';
@@ -44,11 +49,9 @@
 		}
 
 		if (e.code === 'Space' || e.key === ' ') {
-			if (player.currentTrack || player.activeQueue.length > 0) {
-				e.preventDefault();
-				e.stopPropagation();
-				player.togglePlay();
-			}
+			e.preventDefault();
+			e.stopPropagation();
+			player.togglePlay();
 		}
 	}
 </script>
