@@ -530,6 +530,14 @@
 		scrollToActiveLine();
 	}
 
+	function deleteLine(index: number = activeLineIndex) {
+		if (index < 0 || index >= lyricLines.length) return;
+		lyricLines = [...lyricLines.slice(0, index), ...lyricLines.slice(index + 1)];
+		selectedLineIndices = [];
+		editingLineIndex = null;
+		activeLineIndex = Math.max(0, Math.min(activeLineIndex, lyricLines.length - 1));
+	}
+
 	function adjustLineTime(index: number, delta: number) {
 		const line = lyricLines[index];
 		if (line.time !== null) {
@@ -1466,6 +1474,17 @@
 
 							<button
 								type="button"
+								onclick={() => deleteLine(activeLineIndex)}
+								disabled={lyricLines.length === 0}
+								class="px-2.5 py-2 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 font-medium text-xs transition cursor-pointer border border-rose-500/40 disabled:opacity-40 flex items-center gap-1"
+								title="Delete the currently targeted line"
+							>
+								<Trash2 class="w-3.5 h-3.5" />
+								<span>Remove Line</span>
+							</button>
+
+							<button
+								type="button"
 								onclick={() => (autoFollowEnabled = !autoFollowEnabled)}
 								class="px-2.5 py-2 rounded-lg border text-xs font-medium transition cursor-pointer flex items-center gap-1.5 {autoFollowEnabled
 									? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
@@ -1853,12 +1872,21 @@
 										<button
 											type="button"
 											onclick={() => removeTimestamp(i)}
-											class="p-1 rounded text-neutral-500 hover:text-rose-400 transition"
-											title="Clear timestamp"
+											class="px-1.5 py-0.5 rounded bg-neutral-800 hover:bg-amber-950/70 text-neutral-400 hover:text-amber-300 text-[10px] font-mono transition cursor-pointer"
+											title="Clear timestamp only"
 										>
-											<Trash2 class="w-3.5 h-3.5" />
+											00
 										</button>
 									{/if}
+
+									<button
+										type="button"
+										onclick={() => deleteLine(i)}
+										class="p-1 rounded text-neutral-500 hover:text-rose-400 hover:bg-rose-950/50 transition cursor-pointer"
+										title="Delete entire line"
+									>
+										<Trash2 class="w-3.5 h-3.5" />
+									</button>
 								</div>
 							</div>
 						{/each}
