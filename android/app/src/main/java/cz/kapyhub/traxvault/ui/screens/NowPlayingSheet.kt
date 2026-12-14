@@ -1,5 +1,6 @@
 package cz.kapyhub.traxvault.ui.screens
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -37,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
@@ -48,12 +50,18 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,6 +80,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -87,6 +96,7 @@ import cz.kapyhub.traxvault.playback.PlayerController
 import cz.kapyhub.traxvault.playback.PlayerUiState
 import cz.kapyhub.traxvault.ui.components.ArtworkImage
 import cz.kapyhub.traxvault.ui.components.formatDuration
+import cz.kapyhub.traxvault.ui.theme.AmberAccent
 import cz.kapyhub.traxvault.ui.theme.EmeraldBright
 import cz.kapyhub.traxvault.ui.theme.EmeraldDark
 import cz.kapyhub.traxvault.ui.theme.EmeraldPrimary
@@ -94,6 +104,8 @@ import cz.kapyhub.traxvault.ui.theme.EmeraldSurfaceTint
 import cz.kapyhub.traxvault.ui.theme.ObsidianBg
 import cz.kapyhub.traxvault.ui.theme.ObsidianBorder
 import cz.kapyhub.traxvault.ui.theme.ObsidianCard
+import cz.kapyhub.traxvault.ui.theme.ObsidianSurface
+import cz.kapyhub.traxvault.ui.theme.RoseError
 import cz.kapyhub.traxvault.ui.theme.TextMuted
 import cz.kapyhub.traxvault.ui.theme.TextPrimary
 import cz.kapyhub.traxvault.ui.theme.TextSecondary
@@ -104,7 +116,8 @@ fun NowPlayingSheet(
     coverModel: Any?,
     playerController: PlayerController,
     onDismiss: () -> Unit,
-    onOpenAlbum: (Int) -> Unit
+    onOpenAlbum: (Int) -> Unit,
+    onReportLyricsIssue: suspend (trackId: Int, reason: String, note: String?) -> Result<Unit>
 ) {
     val track = state.currentTrack ?: return
     var activeTab by remember { mutableIntStateOf(0) } // 0=Artwork, 1=Lyrics, 2=Queue
@@ -438,7 +451,8 @@ fun NowPlayingSheet(
                 if (activeTab == 1) {
                     LyricsPanel(
                         state = state,
-                        onSeekTo = { playerController.seekTo(it) }
+                        onSeekTo = { playerController.seekTo(it) },
+                        onReportLyricsIssue = onReportLyricsIssue
                     )
                 } else {
                     QueuePanel(
@@ -627,9 +641,35 @@ private fun BottomModeButton(
 @Composable
 private fun LyricsPanel(
     state: PlayerUiState,
-    onSeekTo: (Long) -> Unit
+    onSeekTo: (Long) -> Unit,
+    onReportLyricsIssue: suspend (trackId: Int, reason: String, note: String?) -> Result<Unit>
 ) {
     val listState = rememberLazyListState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val track = state.currentTrack
+    var showReportDialog by remember { mutableStateOf(false) }
+    var reportNote by remember { mutableStateOf("") }
+    var isReporting by remember { mutableStateOf(false) }
+    var flaggedTrackId by remember { mutableStateOf<Int?>(null) }
+
+    fun submitReport(reason: String) {
+        val tid = track?.id ?: return
+        if (isReporting) return
+        scope.launch {
+            isReporting = true
+            val res = onReportLyricsIssue(tid, reason, reportNote.takeIf { it.isNotBlank() })
+            isReporting = false
+            showReportDialog = false
+            reportNote = ""
+            if (res.isSuccess) {
+                flaggedTrackId = tid
+                Toast.makeText(context, "Lyrics flagged in The Fixer", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "Could not report lyrics (offline?)", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     LaunchedEffect(state.activeLyricIndex) {
         val targetIdx = state.activeLyricIndex
@@ -757,6 +797,97 @@ private fun LyricsPanel(
                 }
             }
         }
+
+        // Report Lyrics Issue button (top-right inside Lyrics panel whenever lyrics are shown)
+        if (!state.isLoadingLyrics && track != null && (state.lyrics.lines.isNotEmpty() || state.lyrics.isInstrumental)) {
+            val isFlagged = flaggedTrackId == track.id
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (isFlagged) Color(0xFF451A03) else ObsidianBg)
+                    .border(
+                        1.dp,
+                        if (isFlagged) AmberAccent else ObsidianBorder,
+                        RoundedCornerShape(8.dp)
+                    )
+                    .clickable {
+                        reportNote = ""
+                        showReportDialog = true
+                    }
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Flag,
+                    contentDescription = "Report Lyrics Issue",
+                    tint = if (isFlagged) AmberAccent else TextSecondary,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = if (isFlagged) "Flagged" else "Report",
+                    color = if (isFlagged) AmberAccent else TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+
+    if (showReportDialog && track != null) {
+        AlertDialog(
+            onDismissRequest = { if (!isReporting) showReportDialog = false },
+            containerColor = ObsidianSurface,
+            title = {
+                Text("Report Lyrics Issue", color = TextPrimary, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Flag \"${track.title}\" in The Fixer so its lyrics can be fixed or re-synced.",
+                        color = TextSecondary,
+                        fontSize = 13.sp
+                    )
+                    OutlinedTextField(
+                        value = reportNote,
+                        onValueChange = { reportNote = it },
+                        placeholder = { Text("Optional note (e.g. timing off)", color = TextMuted, fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        onClick = { submitReport("out_of_sync") },
+                        enabled = !isReporting,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = AmberAccent)
+                    ) {
+                        Text("Out of Sync / Bad Timing", color = ObsidianBg, fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = { submitReport("wrong_lyrics") },
+                        enabled = !isReporting,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = RoseError)
+                    ) {
+                        Text("Wrong / Inaccurate Lyrics", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = { submitReport("censored") },
+                        enabled = !isReporting,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Censored Lyrics (f***)", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showReportDialog = false }, enabled = !isReporting) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
     }
 }
 

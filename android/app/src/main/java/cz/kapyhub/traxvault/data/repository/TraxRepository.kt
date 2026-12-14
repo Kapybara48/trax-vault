@@ -403,4 +403,9 @@ class TraxRepository(
         flushPendingListeningEvents()
         return api.fetchUserStats(range, songQuery)
     }
+
+    suspend fun reportLyricsIssue(trackId: Int, reason: String, note: String? = null): Result<Unit> {
+        if (!prefs.isConfigured()) return Result.failure(IllegalStateException("Offline"))
+        return api.reportLyricsIssue(trackId, reason, note)
+    }
 }

@@ -226,6 +226,24 @@ class TraxApiClient(private val prefs: AppPreferences) {
         }
     }
 
+    suspend fun reportLyricsIssue(trackId: Int, reason: String, note: String? = null): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val url = "${baseUrl()}/api/tracks/$trackId/report-lyrics"
+                val payload = buildJsonObject {
+                    put("reason", reason)
+                    if (!note.isNullOrBlank()) put("note", note.trim())
+                }.toString()
+                val req = Request.Builder()
+                    .url(url)
+                    .post(payload.toRequestBody(jsonMediaType))
+                    .build()
+                okHttpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IOException("Report lyrics failed (HTTP ${resp.code})")
+                }
+            }
+        }
+
     suspend fun postListeningEvents(events: List<JsonObject>): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val url = "${baseUrl()}/api/stats/listening"

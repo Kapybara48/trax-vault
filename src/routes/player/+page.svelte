@@ -54,7 +54,8 @@
 		Smartphone,
 		ArrowDownCircle,
 		BarChart3,
-		GripVertical
+		GripVertical,
+		Flag
 	} from '@lucide/svelte';
 	import AddToPlaylistModal from '$lib/components/AddToPlaylistModal.svelte';
 	import DownloadsManagerModal from '$lib/components/DownloadsManagerModal.svelte';
@@ -183,6 +184,37 @@
 	let dragOverQueueIndex = $state<number | null>(null);
 	let queueToast = $state<string | null>(null);
 	let queueToastTimer: ReturnType<typeof setTimeout> | null = null;
+	let showLyricsReportModal = $state(false);
+	let lyricsReportNote = $state('');
+	let isReportingLyrics = $state(false);
+	let reportedLyricsTrackIds = $state<number[]>([]);
+
+	async function submitLyricsReport(reason: 'out_of_sync' | 'wrong_lyrics' | 'censored' | 'other') {
+		const track = player.currentTrack;
+		if (!track || isReportingLyrics) return;
+		isReportingLyrics = true;
+		try {
+			const res = await fetch(`/api/tracks/${track.id}/report-lyrics`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ reason, note: lyricsReportNote.trim() || undefined })
+			});
+			if (res.ok) {
+				if (!reportedLyricsTrackIds.includes(track.id)) {
+					reportedLyricsTrackIds = [...reportedLyricsTrackIds, track.id];
+				}
+				showLyricsReportModal = false;
+				lyricsReportNote = '';
+				triggerQueueToast('Lyrics flagged in The Fixer');
+			} else {
+				triggerQueueToast('Failed to report lyrics issue');
+			}
+		} catch {
+			triggerQueueToast('Network error reporting lyrics');
+		} finally {
+			isReportingLyrics = false;
+		}
+	}
 	let trackContextMenu = $state<{
 		x: number;
 		y: number;
@@ -3629,7 +3661,25 @@
 						</div>
 					</div>
 
-					<div class="flex items-center gap-2">
+					<div class="flex items-center gap-1.5">
+						{#if player.currentTrack && (lyricsLines.length > 0 || isInstrumentalLyrics)}
+							{@const alreadyFlagged = reportedLyricsTrackIds.includes(player.currentTrack.id)}
+							<button
+								type="button"
+								onclick={() => {
+									lyricsReportNote = '';
+									showLyricsReportModal = true;
+								}}
+								class="flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-lg border transition cursor-pointer {alreadyFlagged
+									? 'bg-amber-950/70 border-amber-500/50 text-amber-300'
+									: 'bg-neutral-800/70 border-neutral-700/60 text-neutral-300 hover:text-amber-300 hover:border-amber-500/40'}"
+								title="Flag an issue with these lyrics in The Fixer"
+							>
+								<Flag class="w-3.5 h-3.5" />
+								<span class="hidden sm:inline">{alreadyFlagged ? 'Flagged' : 'Report Issue'}</span>
+							</button>
+						{/if}
+
 						{#if isAdmin && player.currentTrack && lyricsLines.length > 0}
 							<a
 								href="/lrc-maker?trackId={player.currentTrack.id}"
@@ -6526,6 +6576,79 @@
 						<span>Go to Artist</span>
 					</button>
 				{/if}
+			</div>
+		</div>
+	{/if}
+
+	<!-- Report Lyrics Issue Modal -->
+	{#if showLyricsReportModal && player.currentTrack}
+		<div
+			class="fixed inset-0 z-[105] bg-black/75 flex items-center justify-center p-4"
+			onclick={() => (showLyricsReportModal = false)}
+			role="presentation"
+		>
+			<div
+				class="w-full max-w-sm rounded-2xl bg-neutral-900 border border-neutral-700/80 shadow-2xl p-5 space-y-4"
+				onclick={(e) => e.stopPropagation()}
+				role="dialog"
+				aria-label="Report Lyrics Issue"
+			>
+				<div class="flex items-start justify-between gap-2">
+					<div class="flex items-center gap-2">
+						<div class="w-8 h-8 rounded-lg bg-amber-950/80 border border-amber-500/40 flex items-center justify-center text-amber-400">
+							<Flag class="w-4 h-4" />
+						</div>
+						<div>
+							<h3 class="text-sm font-bold text-white">Report Lyrics Issue</h3>
+							<p class="text-[11px] text-neutral-400 truncate max-w-[220px]">{player.currentTrack.title}</p>
+						</div>
+					</div>
+					<button
+						type="button"
+						onclick={() => (showLyricsReportModal = false)}
+						class="p-1 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 cursor-pointer"
+					>
+						<X class="w-4 h-4" />
+					</button>
+				</div>
+
+				<p class="text-xs text-neutral-400">
+					This will flag the song in <strong class="text-white">The Fixer</strong> so the lyrics can be fixed or re-synced.
+				</p>
+
+				<input
+					type="text"
+					bind:value={lyricsReportNote}
+					placeholder="Optional note (e.g. 2 seconds too early)..."
+					class="w-full bg-neutral-950 text-xs text-white placeholder-neutral-500 rounded-xl px-3 py-2 border border-neutral-800 focus:outline-none focus:border-amber-500/60"
+				/>
+
+				<div class="space-y-2">
+					<button
+						type="button"
+						disabled={isReportingLyrics}
+						onclick={() => submitLyricsReport('out_of_sync')}
+						class="w-full py-2.5 px-3 rounded-xl bg-amber-950/60 hover:bg-amber-900/70 border border-amber-500/40 text-amber-200 text-xs font-bold transition cursor-pointer disabled:opacity-50"
+					>
+						Out of Sync / Bad Timing
+					</button>
+					<button
+						type="button"
+						disabled={isReportingLyrics}
+						onclick={() => submitLyricsReport('wrong_lyrics')}
+						class="w-full py-2.5 px-3 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/40 text-rose-200 text-xs font-bold transition cursor-pointer disabled:opacity-50"
+					>
+						Wrong / Inaccurate Lyrics
+					</button>
+					<button
+						type="button"
+						disabled={isReportingLyrics}
+						onclick={() => submitLyricsReport('censored')}
+						class="w-full py-2.5 px-3 rounded-xl bg-orange-950/60 hover:bg-orange-900/70 border border-orange-500/40 text-orange-200 text-xs font-bold transition cursor-pointer disabled:opacity-50"
+					>
+						Censored Lyrics (f*** / bleeped)
+					</button>
+				</div>
 			</div>
 		</div>
 	{/if}

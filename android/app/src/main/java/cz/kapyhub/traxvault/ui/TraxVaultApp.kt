@@ -298,6 +298,9 @@ fun TraxVaultApp(app: TraxVaultApplication) {
                                 }
                             }
                         }
+                    },
+                    onReportLyricsIssue = { trackId, reason, note ->
+                        app.repository.reportLyricsIssue(trackId, reason, note)
                     }
                 )
             }

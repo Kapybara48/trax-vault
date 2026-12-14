@@ -50,7 +50,7 @@ function isNonAdminAllowedApi(path: string, method: string): boolean {
 		return true;
 	}
 
-	// Mobile catalog, Live Sync, Playlists, User Listening Stats, APK download
+	// Mobile catalog, Live Sync, Playlists, User Listening Stats, Report Lyrics Issue, APK download
 	if (
 		(path === '/api/mobile/catalog' && isReadOnly) ||
 		path === '/api/sync' ||
@@ -59,6 +59,7 @@ function isNonAdminAllowedApi(path: string, method: string): boolean {
 		path.startsWith('/api/playlists/') ||
 		(path === '/api/stats/listening' && m === 'POST') ||
 		(path === '/api/stats/me' && isReadOnly) ||
+		(/^\/api\/tracks\/\d+\/report-lyrics$/.test(path) && m === 'POST') ||
 		(path === '/api/apk' && isReadOnly)
 	) {
 		return true;
