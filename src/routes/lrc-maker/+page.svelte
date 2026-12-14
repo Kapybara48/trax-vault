@@ -509,7 +509,7 @@
 			text: ''
 		};
 		lyricLines = [...lyricLines.slice(0, safeIdx), newLine, ...lyricLines.slice(safeIdx)];
-		selectedLineIndices = new Set();
+		selectedLineIndices = [];
 		activeLineIndex = safeIdx;
 		editingLineIndex = safeIdx;
 		scrollToActiveLine();
@@ -524,7 +524,7 @@
 			text: ''
 		};
 		lyricLines = [...lyricLines.slice(0, safeIdx), newLine, ...lyricLines.slice(safeIdx)];
-		selectedLineIndices = new Set();
+		selectedLineIndices = [];
 		activeLineIndex = safeIdx;
 		editingLineIndex = safeIdx;
 		scrollToActiveLine();
