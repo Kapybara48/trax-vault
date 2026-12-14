@@ -493,12 +493,24 @@
 	}
 
 	// Fine-tuning adjustment (+/- seconds)
+	let editingLineIndex = $state<number | null>(null);
+
+	function autofocusInput(node: HTMLInputElement) {
+		node.focus();
+		node.select();
+	}
+
 	function adjustLineTime(index: number, delta: number) {
 		const line = lyricLines[index];
 		if (line.time !== null) {
 			line.time = Math.max(0, Math.round((line.time + delta) * 100) / 100);
 		} else if (audioEl) {
 			line.time = Math.max(0, Math.round((audioEl.currentTime + delta) * 100) / 100);
+		}
+		// When playing, immediately seek to the adjusted timestamp so you can hear the timing change live
+		if (isPlaying && audioEl && line.time !== null) {
+			audioEl.currentTime = line.time;
+			currentTime = line.time;
 		}
 	}
 
@@ -1632,7 +1644,79 @@
 									{/if}
 								</div>
 
-								<!-- Timestamp Chips (Start & Optional End) -->
+								<!-- Line Text & Word-by-Word Karaoke Chips (Single-click selects for Enter stamp, Double-click edits text) -->
+								<div
+									class="flex-1 min-w-0 cursor-pointer select-none"
+									role="button"
+									tabindex="-1"
+									onclick={() => {
+										activeLineIndex = i;
+										if (editingLineIndex !== i) {
+											editingLineIndex = null;
+										}
+									}}
+									ondblclick={(e) => {
+										e.stopPropagation();
+										activeLineIndex = i;
+										editingLineIndex = i;
+									}}
+									onkeydown={(e) => {
+										if (e.key === 'F2') {
+											activeLineIndex = i;
+											editingLineIndex = i;
+										}
+									}}
+									title="Click to target for Enter stamp • Double-click to edit text"
+								>
+									{#if editingLineIndex === i}
+										<input
+											type="text"
+											use:autofocusInput
+											bind:value={line.text}
+											onclick={(e) => e.stopPropagation()}
+											onblur={() => {
+												if (editingLineIndex === i) editingLineIndex = null;
+											}}
+											onkeydown={(e) => {
+												if (e.key === 'Enter' || e.key === 'Escape') {
+													e.preventDefault();
+													e.stopPropagation();
+													editingLineIndex = null;
+												}
+											}}
+											class="w-full bg-neutral-950/90 border border-indigo-500/60 rounded-lg text-sm text-white focus:outline-none px-2 py-1"
+										/>
+									{:else}
+										<div
+											class="w-full px-1 py-0.5 text-sm truncate transition-all {isCurrentPlaying
+												? 'text-emerald-200 font-bold text-base'
+												: isSyncTarget
+												? 'text-white font-semibold'
+												: line.time !== null
+												? 'text-neutral-200'
+												: 'text-neutral-400'}"
+										>
+											{line.text || '(empty line)'}
+										</div>
+									{/if}
+									{#if line.words && line.words.length > 0}
+										<div class="flex flex-wrap items-center gap-1 mt-1 px-1">
+											{#each line.words as w}
+												{@const isWordActive = isCurrentPlaying && currentTime >= w.time}
+												<span
+													class="px-1.5 py-0.2 rounded text-[10px] font-mono transition-all duration-100 {isWordActive
+														? 'bg-emerald-500/25 text-emerald-300 font-bold border border-emerald-500/40 shadow-[0_0_6px_rgba(16,185,129,0.3)] scale-105'
+														: 'bg-neutral-900 border border-neutral-800/80 text-neutral-400'}"
+													title={`Word: "${w.text}" at ${formatTime(w.time)}`}
+												>
+													{w.text} <span class="text-[8px] opacity-60">({formatTime(w.time)})</span>
+												</span>
+											{/each}
+										</div>
+									{/if}
+								</div>
+
+								<!-- Timestamp Chips (Moved to Right Side of Line) -->
 								<div class="shrink-0 flex items-center gap-1.5">
 									{#if line.time !== null}
 										<button
@@ -1695,37 +1779,6 @@
 										>
 											--:--.--
 										</button>
-									{/if}
-								</div>
-
-								<!-- Line Text & Word-by-Word Karaoke Chips -->
-								<div class="flex-1 min-w-0">
-									<input
-										type="text"
-										bind:value={line.text}
-										onfocus={() => (activeLineIndex = i)}
-										class="w-full bg-transparent border-0 text-sm focus:outline-none focus:ring-0 px-1 transition-all {isCurrentPlaying
-											? 'text-emerald-200 font-bold text-base'
-											: isSyncTarget
-											? 'text-white font-semibold'
-											: line.time !== null
-											? 'text-neutral-200'
-											: 'text-neutral-400'}"
-									/>
-									{#if line.words && line.words.length > 0}
-										<div class="flex flex-wrap items-center gap-1 mt-1 px-1">
-											{#each line.words as w}
-												{@const isWordActive = isCurrentPlaying && currentTime >= w.time}
-												<span
-													class="px-1.5 py-0.2 rounded text-[10px] font-mono transition-all duration-100 {isWordActive
-														? 'bg-emerald-500/25 text-emerald-300 font-bold border border-emerald-500/40 shadow-[0_0_6px_rgba(16,185,129,0.3)] scale-105'
-														: 'bg-neutral-900 border border-neutral-800/80 text-neutral-400'}"
-													title={`Word: "${w.text}" at ${formatTime(w.time)}`}
-												>
-													{w.text} <span class="text-[8px] opacity-60">({formatTime(w.time)})</span>
-												</span>
-											{/each}
-										</div>
 									{/if}
 								</div>
 
