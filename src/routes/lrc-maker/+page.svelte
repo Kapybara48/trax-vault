@@ -590,30 +590,28 @@
 
 	// Global Keyboard Hotkeys
 	function handleKeyDown(e: KeyboardEvent) {
-		// Ignore hotkeys when typing in input, textarea, or contentEditable
-		const target = e.target as HTMLElement;
+		// Ignore hotkeys when typing in text input, textarea, or contentEditable (but allow Space on range sliders)
+		const target = e.target as HTMLElement | null;
+		const isRangeSlider = target?.tagName === 'INPUT' && (target as HTMLInputElement).type === 'range';
 		if (
-			target.tagName === 'INPUT' ||
-			target.tagName === 'TEXTAREA' ||
-			target.isContentEditable
+			!isRangeSlider &&
+			target &&
+			(target.tagName === 'INPUT' ||
+				target.tagName === 'TEXTAREA' ||
+				target.tagName === 'SELECT' ||
+				target.isContentEditable)
 		) {
 			return;
 		}
 
-		if (e.code === 'Space') {
+		if (e.code === 'Space' || e.key === ' ') {
 			e.preventDefault();
-			if (currentMode === 'sync') {
-				if (e.shiftKey) {
-					stampEndActiveLine();
-				} else {
-					stampCurrentLine();
-				}
-			} else {
-				togglePlay();
-			}
+			e.stopPropagation();
+			togglePlay();
 		} else if (e.code === 'Enter') {
-			e.preventDefault();
 			if (currentMode === 'sync') {
+				e.preventDefault();
+				e.stopPropagation();
 				if (e.shiftKey) {
 					stampEndActiveLine();
 				} else {
@@ -1380,19 +1378,19 @@
 								type="button"
 								onclick={stampCurrentLine}
 								class="px-5 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-sm transition cursor-pointer shadow-lg shadow-emerald-500/20 flex items-center gap-2"
-								title="Record start time for active line and advance (Space / Enter)"
+								title="Record start time for active line and advance (Enter)"
 							>
 								<Clock class="w-4 h-4 fill-current" />
-								<span>Stamp Start (Space)</span>
+								<span>Stamp Start (Enter)</span>
 							</button>
 
 							<button
 								type="button"
 								onclick={stampEndActiveLine}
 								class="px-3.5 py-2.5 rounded-lg bg-purple-950/70 hover:bg-purple-900/80 border border-purple-500/40 text-purple-300 font-semibold text-xs transition cursor-pointer shadow-md flex items-center gap-1.5"
-								title="Record end time for active line (Shift+Space)"
+								title="Record end time for active line (Shift+Enter)"
 							>
-								<span>➔ Stamp End (Shift+Space)</span>
+								<span>➔ Stamp End (Shift+Enter)</span>
 							</button>
 
 							<button
@@ -1422,7 +1420,7 @@
 						<div class="text-xs text-neutral-400 flex items-center gap-3">
 							<span>Line {activeLineIndex + 1} of {lyricLines.length}</span>
 							<span class="text-neutral-600">•</span>
-							<span class="hidden sm:inline">Use <kbd class="px-1.5 py-0.5 bg-neutral-800 rounded border border-neutral-700 text-[10px]">Space</kbd> to stamp & advance</span>
+							<span class="hidden sm:inline">Use <kbd class="px-1.5 py-0.5 bg-neutral-800 rounded border border-neutral-700 text-[10px]">Space</kbd> to play/pause &bull; <kbd class="px-1.5 py-0.5 bg-neutral-800 rounded border border-neutral-700 text-[10px]">Enter</kbd> to stamp &amp; advance</span>
 						</div>
 					</div>
 
@@ -1681,7 +1679,7 @@
 													}
 												}}
 												class="px-1.5 py-0.5 rounded text-[10px] font-mono text-neutral-500 hover:text-purple-300 hover:bg-neutral-800 transition cursor-pointer border border-dashed border-neutral-800 hover:border-purple-500/40"
-												title="Stamp current audio position as line end time (or Shift+Space)"
+												title="Stamp current audio position as line end time (or Shift+Enter)"
 											>
 												+End
 											</button>
