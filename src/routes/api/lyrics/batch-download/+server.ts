@@ -27,13 +27,76 @@ interface CandidateResult {
 	plainLyrics?: string | null;
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function cleanTitleForSearch(title: string): string {
+	return title
+		.replace(/\s*[\(\[]\s*(feat\.?|ft\.?|featuring|with|remaster(?:ed)?|explicit|clean|deluxe|bonus track|album version|radio edit)[^\)\]]*[\)\]]/gi, '')
+		.replace(/\s+-\s+(remaster(?:ed)?|single version|radio edit|explicit|clean).*$/i, '')
+		.replace(/\s+/g, ' ')
+		.trim();
+}
+
+async function fetchLrclibWithRetry(
+	url: string,
+	signal?: AbortSignal,
+	maxRetries = 3
+): Promise<{ response: Response | null; wasThrottled: boolean }> {
+	let wasThrottled = false;
+
+	for (let attempt = 0; attempt <= maxRetries; attempt++) {
+		if (signal?.aborted) return { response: null, wasThrottled };
+
+		try {
+			const timeoutSignal = AbortSignal.timeout(15000);
+			const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+			const res = await fetch(url, {
+				headers: { 'User-Agent': USER_AGENT },
+				signal: combinedSignal
+			});
+
+			// 2xx or 404 (genuinely not found) -> return immediately
+			if (res.ok || res.status === 404) {
+				return { response: res, wasThrottled };
+			}
+
+			// Retry on rate limit (429) or transient server errors (5xx)
+			if (res.status === 429 || res.status >= 500) {
+				wasThrottled = true;
+				if (attempt < maxRetries) {
+					const retryAfterSec = Number(res.headers.get('retry-after'));
+					const backoffMs =
+						Number.isFinite(retryAfterSec) && retryAfterSec > 0
+							? Math.min(retryAfterSec * 1000, 15000)
+							: 1200 * Math.pow(2, attempt); // 1.2s, 2.4s, 4.8s
+					await sleep(backoffMs);
+					continue;
+				}
+			}
+
+			return { response: res, wasThrottled };
+		} catch (err: any) {
+			if (signal?.aborted) return { response: null, wasThrottled };
+			wasThrottled = true;
+			if (attempt < maxRetries) {
+				await sleep(1200 * Math.pow(2, attempt));
+				continue;
+			}
+		}
+	}
+
+	return { response: null, wasThrottled };
+}
+
 async function queryLrclib(
 	title: string,
 	artist: string,
 	album: string,
-	durationMs: number | null
-): Promise<CandidateResult | null> {
+	durationMs: number | null,
+	signal?: AbortSignal
+): Promise<{ candidate: CandidateResult | null; wasThrottled: boolean }> {
 	const durationSec = durationMs ? Math.round(durationMs / 1000) : 0;
+	let wasThrottled = false;
 
 	// 1. Try exact match query
 	if (title.trim()) {
@@ -43,63 +106,88 @@ async function queryLrclib(
 		if (album.trim()) getParams.set('album_name', album.trim());
 		if (durationSec > 0) getParams.set('duration', durationSec.toString());
 
-		try {
-			const res = await fetch(`https://lrclib.net/api/get?${getParams.toString()}`, {
-				headers: { 'User-Agent': USER_AGENT }
-			});
-			if (res.ok) {
+		const { response: res, wasThrottled: t1 } = await fetchLrclibWithRetry(
+			`https://lrclib.net/api/get?${getParams.toString()}`,
+			signal
+		);
+		if (t1) wasThrottled = true;
+		if (res?.ok) {
+			try {
 				const data = await res.json();
 				if (data && data.id) {
 					return {
-						id: data.id,
-						trackName: data.trackName || title,
-						artistName: data.artistName || artist,
-						albumName: data.albumName || album,
-						duration: data.duration || durationSec,
-						instrumental: Boolean(data.instrumental),
-						syncedLyrics: data.syncedLyrics || null,
-						plainLyrics: data.plainLyrics || null
+						candidate: {
+							id: data.id,
+							trackName: data.trackName || title,
+							artistName: data.artistName || artist,
+							albumName: data.albumName || album,
+							duration: data.duration || durationSec,
+							instrumental: Boolean(data.instrumental),
+							syncedLyrics: data.syncedLyrics || null,
+							plainLyrics: data.plainLyrics || null
+						},
+						wasThrottled
 					};
 				}
-			}
-		} catch {
-			// Fallback to search query
+			} catch {}
 		}
 	}
 
-	// 2. Try search query
-	const query = [artist.trim(), title.trim()].filter(Boolean).join(' ');
-	if (!query) return null;
+	// 2. Try search query (raw title, then cleaned title fallback if different)
+	const rawQuery = [artist.trim(), title.trim()].filter(Boolean).join(' ');
+	const cleanedTitle = cleanTitleForSearch(title);
+	const cleanedQuery =
+		cleanedTitle && cleanedTitle.toLowerCase() !== title.trim().toLowerCase()
+			? [artist.trim(), cleanedTitle].filter(Boolean).join(' ')
+			: '';
 
-	try {
-		const searchRes = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(query)}`, {
-			headers: { 'User-Agent': USER_AGENT }
-		});
-		if (searchRes.ok) {
-			const results = await searchRes.json();
-			if (Array.isArray(results) && results.length > 0) {
-				// Find candidate with synced lyrics first, or fallback to first
-				const withSynced = results.find((r) => Boolean(r.syncedLyrics) || Boolean(r.instrumental));
-				const candidate = withSynced || results[0];
-				if (candidate && candidate.id) {
-					return {
-						id: candidate.id,
-						trackName: candidate.trackName || title,
-						artistName: candidate.artistName || artist,
-						albumName: candidate.albumName || album,
-						duration: candidate.duration || durationSec,
-						instrumental: Boolean(candidate.instrumental),
-						syncedLyrics: candidate.syncedLyrics || null,
-						plainLyrics: candidate.plainLyrics || null
-					};
+	const searchQueries = [rawQuery, cleanedQuery].filter(Boolean);
+
+	for (const query of searchQueries) {
+		if (signal?.aborted) break;
+		const { response: searchRes, wasThrottled: t2 } = await fetchLrclibWithRetry(
+			`https://lrclib.net/api/search?q=${encodeURIComponent(query)}`,
+			signal
+		);
+		if (t2) wasThrottled = true;
+		if (searchRes?.ok) {
+			try {
+				const results = await searchRes.json();
+				if (Array.isArray(results) && results.length > 0) {
+					// Prefer synced lyrics or instrumental with closest duration match
+					const scored = [...results].sort((a, b) => {
+						const aGood = a.syncedLyrics || a.instrumental ? 1 : 0;
+						const bGood = b.syncedLyrics || b.instrumental ? 1 : 0;
+						if (aGood !== bGood) return bGood - aGood;
+						if (durationSec > 0) {
+							const aDiff = Math.abs((a.duration || 0) - durationSec);
+							const bDiff = Math.abs((b.duration || 0) - durationSec);
+							return aDiff - bDiff;
+						}
+						return 0;
+					});
+					const candidate = scored[0];
+					if (candidate && candidate.id) {
+						return {
+							candidate: {
+								id: candidate.id,
+								trackName: candidate.trackName || title,
+								artistName: candidate.artistName || artist,
+								albumName: candidate.albumName || album,
+								duration: candidate.duration || durationSec,
+								instrumental: Boolean(candidate.instrumental),
+								syncedLyrics: candidate.syncedLyrics || null,
+								plainLyrics: candidate.plainLyrics || null
+							},
+							wasThrottled
+						};
+					}
 				}
-			}
+			} catch {}
 		}
-	} catch {
-		// Ignore
 	}
 
-	return null;
+	return { candidate: null, wasThrottled };
 }
 
 export const POST: RequestHandler = async ({ request }) => {
@@ -185,13 +273,17 @@ export const POST: RequestHandler = async ({ request }) => {
 				const effectiveTitle = track.title;
 				const effectiveAlbum = track.album_title || '';
 
+				let wasThrottled = false;
 				try {
-					const candidate = await queryLrclib(
+					const lookup = await queryLrclib(
 						effectiveTitle,
 						effectiveArtist,
 						effectiveAlbum,
-						track.duration_ms
+						track.duration_ms,
+						request.signal
 					);
+					const candidate = lookup.candidate;
+					wasThrottled = lookup.wasThrottled;
 
 					if (!candidate) {
 						notFoundCount++;
@@ -369,8 +461,8 @@ export const POST: RequestHandler = async ({ request }) => {
 					});
 				}
 
-				// Polite 120ms rate limit delay between queries
-				await new Promise((r) => setTimeout(r, 120));
+				// Polite rate limit pacing between queries (slows down extra if LRCLIB throttled us)
+				await sleep(wasThrottled ? 1200 : 350);
 			}
 
 			sendEvent({
