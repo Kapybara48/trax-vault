@@ -500,6 +500,36 @@
 		node.select();
 	}
 
+	function insertLineBefore(index: number = activeLineIndex) {
+		const safeIdx = Math.max(0, Math.min(index, lyricLines.length));
+		const newLine = {
+			id: `line-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+			time: null as number | null,
+			endTime: null as number | null,
+			text: ''
+		};
+		lyricLines = [...lyricLines.slice(0, safeIdx), newLine, ...lyricLines.slice(safeIdx)];
+		selectedLineIndices = new Set();
+		activeLineIndex = safeIdx;
+		editingLineIndex = safeIdx;
+		scrollToActiveLine();
+	}
+
+	function insertLineAfter(index: number = activeLineIndex) {
+		const safeIdx = lyricLines.length === 0 ? 0 : Math.max(0, Math.min(index + 1, lyricLines.length));
+		const newLine = {
+			id: `line-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+			time: null as number | null,
+			endTime: null as number | null,
+			text: ''
+		};
+		lyricLines = [...lyricLines.slice(0, safeIdx), newLine, ...lyricLines.slice(safeIdx)];
+		selectedLineIndices = new Set();
+		activeLineIndex = safeIdx;
+		editingLineIndex = safeIdx;
+		scrollToActiveLine();
+	}
+
 	function adjustLineTime(index: number, delta: number) {
 		const line = lyricLines[index];
 		if (line.time !== null) {
@@ -1414,6 +1444,24 @@
 							>
 								<ChevronUp class="w-4 h-4" />
 								<span>Step Back</span>
+							</button>
+
+							<button
+								type="button"
+								onclick={() => insertLineBefore(activeLineIndex)}
+								class="px-2.5 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-medium text-xs transition cursor-pointer border border-neutral-700 flex items-center gap-1"
+								title="Insert a new line above the currently targeted line"
+							>
+								<span>+ Before</span>
+							</button>
+
+							<button
+								type="button"
+								onclick={() => insertLineAfter(activeLineIndex)}
+								class="px-2.5 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-medium text-xs transition cursor-pointer border border-neutral-700 flex items-center gap-1"
+								title="Insert a new line below the currently targeted line"
+							>
+								<span>+ After</span>
 							</button>
 
 							<button
