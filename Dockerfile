@@ -34,11 +34,9 @@ ENV NODE_ENV=production \
     NODE_OPTIONS="--no-network-family-autoselection" \
     APP_VERSION=${APP_VERSION}
 
-# Install standalone yt-dlp binary (reuses bundled ffmpeg-static from node_modules)
-RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
-    && ARCH=$(uname -m) \
-    && if [ "$ARCH" = "aarch64" ]; then BIN="yt-dlp_linux_aarch64"; else BIN="yt-dlp_linux"; fi \
-    && curl -fSL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/${BIN}" -o /usr/local/bin/yt-dlp \
+# Install python3 + 3MB yt-dlp script (reuses bundled ffmpeg-static from node_modules)
+RUN apt-get update && apt-get install -y --no-install-recommends python3 curl ca-certificates \
+    && curl -fSL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp" -o /usr/local/bin/yt-dlp \
     && chmod a+rx /usr/local/bin/yt-dlp \
     && apt-get purge -y --auto-remove curl \
     && rm -rf /var/lib/apt/lists/*
