@@ -19,6 +19,25 @@
 	let { open = $bindable(false) }: Props = $props();
 
 	const WARNING_STORAGE_KEY = 'traxvault_ytdlp_warning_accepted';
+	const FOLDER_PATTERN_KEY = 'traxvault_ytdlp_folder_pattern';
+	const FILE_PATTERN_KEY = 'traxvault_ytdlp_file_pattern';
+
+	const FOLDER_PRESETS = [
+		{ value: '{artist}/{year}-{album}', label: 'artist/year-album' },
+		{ value: '{artist}/{album}', label: 'artist/album' },
+		{ value: '{artist}/{year} - {album}', label: 'artist/year - album' },
+		{ value: '{artist}/[{year}] {album}', label: 'artist/[year] album' },
+		{ value: 'custom', label: 'Custom pattern...' }
+	];
+
+	const FILE_PRESETS = [
+		{ value: '{index} - {title}', label: '01 - Track Title.flac' },
+		{ value: '{index}. {title}', label: '01. Track Title.flac' },
+		{ value: '{index}-{title}', label: '01-Track Title.flac' },
+		{ value: '{title}', label: 'Track Title.flac' },
+		{ value: '{artist} - {title}', label: 'Artist - Track Title.flac' },
+		{ value: 'custom', label: 'Custom pattern...' }
+	];
 
 	let warningAccepted = $state(false);
 	let url = $state('');
@@ -39,8 +58,10 @@
 	let artist = $state('');
 	let album = $state('');
 	let year = $state('');
-	let folderStyle = $state<'year_album' | 'album'>('year_album');
-	let fileTemplate = $state<'index_title' | 'title'>('index_title');
+	let folderPattern = $state('{artist}/{year}-{album}');
+	let filePattern = $state('{index} - {title}');
+	let folderPresetSelect = $state('{artist}/{year}-{album}');
+	let filePresetSelect = $state('{index} - {title}');
 
 	let downloading = $state(false);
 	let downloadError = $state<string | null>(null);
@@ -51,8 +72,41 @@
 	$effect(() => {
 		if (open && typeof localStorage !== 'undefined') {
 			warningAccepted = localStorage.getItem(WARNING_STORAGE_KEY) === '1';
+			const savedFolder = localStorage.getItem(FOLDER_PATTERN_KEY);
+			if (savedFolder) {
+				folderPattern = savedFolder;
+				folderPresetSelect = FOLDER_PRESETS.some((p) => p.value === savedFolder) ? savedFolder : 'custom';
+			}
+			const savedFile = localStorage.getItem(FILE_PATTERN_KEY);
+			if (savedFile) {
+				filePattern = savedFile;
+				filePresetSelect = FILE_PRESETS.some((p) => p.value === savedFile) ? savedFile : 'custom';
+			}
 		}
 	});
+
+	function persistPatterns() {
+		try {
+			localStorage.setItem(FOLDER_PATTERN_KEY, folderPattern);
+			localStorage.setItem(FILE_PATTERN_KEY, filePattern);
+		} catch {}
+	}
+
+	function handleFolderPresetChange(val: string) {
+		folderPresetSelect = val;
+		if (val !== 'custom') {
+			folderPattern = val;
+			persistPatterns();
+		}
+	}
+
+	function handleFilePresetChange(val: string) {
+		filePresetSelect = val;
+		if (val !== 'custom') {
+			filePattern = val;
+			persistPatterns();
+		}
+	}
 
 	function acceptWarning() {
 		warningAccepted = true;
@@ -83,13 +137,41 @@
 	const previewPath = $derived.by(() => {
 		const a = (artist || 'Artist').trim();
 		const alb = (album || 'Album').trim();
-		const y = year.trim();
-		const folder = folderStyle === 'year_album' && /^\d{4}$/.test(y) ? `${y} - ${alb}` : alb;
-		const file =
-			fileTemplate === 'index_title' && downloadMode === 'playlist'
-				? '01 - Track Title.flac'
-				: 'Track Title.flac';
-		return `/music/${a}/${folder}/${file}`;
+		const rawY = year.trim();
+		const y = /^\d{4}$/.test(rawY) ? rawY : '';
+
+		const segs = (folderPattern || '{artist}/{year}-{album}')
+			.split(/[/\\]+/)
+			.map((seg) => {
+				let s = seg;
+				if (!y) {
+					s = s
+						.replace(/[\[\(]\s*\{year\}\s*[\]\)]\s*[-_–—]?\s*/gi, '')
+						.replace(/\{year\}\s*[-_–—]+\s*/gi, '')
+						.replace(/\s*[-_–—]+\s*\{year\}/gi, '')
+						.replace(/\{year\}/gi, '');
+				}
+				return s
+					.replace(/\{artist\}/gi, a)
+					.replace(/\{album\}/gi, alb)
+					.replace(/\{year\}/gi, y)
+					.trim();
+			})
+			.filter(Boolean);
+
+		let fname = (filePattern || '{index} - {title}').replace(/[/\\]+/g, ' ').replace(/\.flac$/i, '').trim();
+		if (downloadMode === 'single') {
+			fname = fname.replace(/\{index\}\s*[-._–—]*\s*/gi, '').trim() || '{title}';
+		}
+		fname = fname
+			.replace(/\{index\}/gi, '01')
+			.replace(/\{title\}/gi, 'Track Title')
+			.replace(/\{artist\}/gi, a)
+			.replace(/\{album\}/gi, alb)
+			.replace(/\{year\}/gi, y)
+			.trim() || 'Track Title';
+
+		return `/music/${segs.join('/')}/${fname}.flac`;
 	});
 
 	async function probeUrl() {
@@ -142,8 +224,8 @@
 					artist: artist.trim() || 'Unknown Artist',
 					album: album.trim() || 'Singles',
 					year: year.trim(),
-					folderStyle,
-					fileTemplate
+					folderPattern: folderPattern.trim() || '{artist}/{year}-{album}',
+					filePattern: filePattern.trim() || '{index} - {title}'
 				})
 			});
 
@@ -370,27 +452,82 @@
 					</div>
 
 					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-						<div>
-							<label class="block text-[11px] font-semibold text-neutral-400 mb-1">Folder Structure</label>
+						<div class="space-y-1.5">
+							<label class="block text-[11px] font-semibold text-neutral-400">Folder Pattern</label>
 							<select
-								bind:value={folderStyle}
+								value={folderPresetSelect}
+								onchange={(e) => handleFolderPresetChange(e.currentTarget.value)}
 								disabled={downloading}
 								class="w-full rounded-xl px-3 py-2 text-xs"
 							>
-								<option value="year_album">Artist / Year - Album</option>
-								<option value="album">Artist / Album</option>
+								{#each FOLDER_PRESETS as p}
+									<option value={p.value}>{p.label}</option>
+								{/each}
 							</select>
+							{#if folderPresetSelect === 'custom'}
+								<input
+									type="text"
+									bind:value={folderPattern}
+									oninput={persistPatterns}
+									disabled={downloading}
+									placeholder={'{artist}/{year}-{album}'}
+									class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs font-mono text-emerald-300 focus:border-emerald-500 focus:outline-none"
+								/>
+								<div class="flex flex-wrap gap-1">
+									{#each ['{artist}', '{year}', '{album}'] as token}
+										<button
+											type="button"
+											disabled={downloading}
+											onclick={() => {
+												folderPattern += token;
+												persistPatterns();
+											}}
+											class="rounded-md bg-neutral-800 hover:bg-neutral-700 px-1.5 py-0.5 text-[10px] font-mono text-neutral-300 cursor-pointer"
+										>
+											+{token}
+										</button>
+									{/each}
+								</div>
+							{/if}
 						</div>
-						<div>
-							<label class="block text-[11px] font-semibold text-neutral-400 mb-1">Filename Format</label>
+
+						<div class="space-y-1.5">
+							<label class="block text-[11px] font-semibold text-neutral-400">Filename Pattern</label>
 							<select
-								bind:value={fileTemplate}
+								value={filePresetSelect}
+								onchange={(e) => handleFilePresetChange(e.currentTarget.value)}
 								disabled={downloading}
 								class="w-full rounded-xl px-3 py-2 text-xs"
 							>
-								<option value="index_title">01 - Track Title.flac</option>
-								<option value="title">Track Title.flac</option>
+								{#each FILE_PRESETS as p}
+									<option value={p.value}>{p.label}</option>
+								{/each}
 							</select>
+							{#if filePresetSelect === 'custom'}
+								<input
+									type="text"
+									bind:value={filePattern}
+									oninput={persistPatterns}
+									disabled={downloading}
+									placeholder={'{index} - {title}'}
+									class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs font-mono text-emerald-300 focus:border-emerald-500 focus:outline-none"
+								/>
+								<div class="flex flex-wrap gap-1">
+									{#each ['{index}', '{title}', '{artist}', '{album}', '{year}'] as token}
+										<button
+											type="button"
+											disabled={downloading}
+											onclick={() => {
+												filePattern += token;
+												persistPatterns();
+											}}
+											class="rounded-md bg-neutral-800 hover:bg-neutral-700 px-1.5 py-0.5 text-[10px] font-mono text-neutral-300 cursor-pointer"
+										>
+											+{token}
+										</button>
+									{/each}
+								</div>
+							{/if}
 						</div>
 					</div>
 

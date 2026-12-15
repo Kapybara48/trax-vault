@@ -32,7 +32,7 @@
 		const a = (artist || 'Artist').trim();
 		const alb = (album || 'Album').trim();
 		const y = year.trim();
-		const folder = folderStyle === 'year_album' && /^\d{4}$/.test(y) ? `${y} - ${alb}` : alb;
+		const folder = folderStyle === 'year_album' && /^\d{4}$/.test(y) ? `${y}-${alb}` : alb;
 		return `/music/${a}/${folder}/`;
 	});
 
@@ -165,7 +165,7 @@
 						disabled={uploading}
 						class="rounded-xl px-3 py-2 text-xs shrink-0"
 					>
-						<option value="year_album">Year - Album</option>
+						<option value="year_album">Year-Album</option>
 						<option value="album">Album Only</option>
 					</select>
 				</div>

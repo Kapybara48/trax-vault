@@ -43,7 +43,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		if (!fs.existsSync(musicDir)) fs.mkdirSync(musicDir, { recursive: true });
 		const canonicalMusicDir = fs.realpathSync(musicDir);
 
-		const albumFolder = folderStyle === 'year_album' && year ? `${year} - ${album}` : album;
+		const albumFolder = folderStyle === 'year_album' && year ? `${year}-${album}` : album;
 		const destDir = path.resolve(canonicalMusicDir, artist, albumFolder);
 		if (!isPathWithin(destDir, canonicalMusicDir)) {
 			return json({ error: 'Invalid destination path' }, { status: 403 });
