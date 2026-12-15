@@ -159,7 +159,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		'--audio-quality',
 		'0',
 		'--embed-metadata',
-		'--embed-thumbnail',
 		'--add-metadata',
 		'--newline',
 		'--no-colors',
