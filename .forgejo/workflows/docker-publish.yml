@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+      - 'release.*'
   workflow_dispatch:
 
 concurrency:
@@ -37,6 +38,11 @@ jobs:
           fi
 
           CURRENT_TAG="${{ github.ref_name }}"
+          if [[ "${CURRENT_TAG}" == release.* ]]; then
+            echo "Permanent milestone release tag (${CURRENT_TAG}) — forcing Docker build."
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           PREV_TAG=$(git describe --tags --abbrev=0 "${CURRENT_TAG}^" 2>/dev/null || echo "")
 
           if [ -z "${PREV_TAG}" ]; then
@@ -81,7 +87,8 @@ jobs:
           if [ "${{ github.ref_type }}" != "tag" ]; then
             RAW_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v1.8.0")
           fi
-          APP_VERSION="${RAW_TAG#v}"
+          APP_VERSION="${RAW_TAG#release.}"
+          APP_VERSION="${APP_VERSION#v}"
           TAG_IMAGE="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${RAW_TAG}"
 
           echo "Building canonical release image for tag: ${RAW_TAG} (App Version: ${APP_VERSION})"
