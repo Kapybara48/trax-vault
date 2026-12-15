@@ -1,9 +1,113 @@
 @import 'tailwindcss';
 
+/* ============================================================================
+   Centralized Trax Vault Design Tokens (Colors, Surfaces, Radii, Blur, Scale)
+   Changing any variable here (or via Theme Settings) updates the entire app.
+   ============================================================================ */
+:root {
+	/* Primary Accent Scale (default: Emerald) */
+	--tv-accent-200: #a7f3d0;
+	--tv-accent-300: #6ee7b7;
+	--tv-accent-400: #34d399;
+	--tv-accent-500: #10b981;
+	--tv-accent-600: #059669;
+	--tv-accent-700: #047857;
+	--tv-accent-800: #065f46;
+	--tv-accent-900: #064e3b;
+	--tv-accent-950: #022c22;
+
+	/* Secondary Accent Scale (default: Teal) */
+	--tv-accent2-300: #5eead4;
+	--tv-accent2-400: #2dd4bf;
+	--tv-accent2-500: #14b8a6;
+	--tv-accent2-600: #0d9488;
+	--tv-accent2-950: #042f2e;
+
+	/* Surface & Neutral Scale (default: Obsidian) */
+	--tv-neutral-100: #f5f5f5;
+	--tv-neutral-200: #e5e5e5;
+	--tv-neutral-300: #d4d4d4;
+	--tv-neutral-400: #a3a3a3;
+	--tv-neutral-500: #737373;
+	--tv-neutral-600: #525252;
+	--tv-neutral-700: #404040;
+	--tv-neutral-800: #262626;
+	--tv-neutral-900: #171717;
+	--tv-neutral-950: #0a0a0a;
+
+	/* Border Radius Scale */
+	--tv-radius-sm: 0.25rem;
+	--tv-radius-md: 0.375rem;
+	--tv-radius-lg: 0.5rem;
+	--tv-radius-xl: 0.75rem;
+	--tv-radius-2xl: 1rem;
+	--tv-radius-3xl: 1.5rem;
+
+	/* Glassmorphism Blur Scale */
+	--tv-blur-sm: 4px;
+	--tv-blur-md: 12px;
+	--tv-blur-lg: 16px;
+	--tv-blur-xl: 24px;
+	--tv-blur-2xl: 40px;
+
+	/* Base UI Font Scale */
+	--tv-font-size: 16px;
+}
+
+@theme inline {
+	/* Map Tailwind emerald & teal utilities to centralized accent tokens */
+	--color-emerald-200: var(--tv-accent-200);
+	--color-emerald-300: var(--tv-accent-300);
+	--color-emerald-400: var(--tv-accent-400);
+	--color-emerald-500: var(--tv-accent-500);
+	--color-emerald-600: var(--tv-accent-600);
+	--color-emerald-700: var(--tv-accent-700);
+	--color-emerald-800: var(--tv-accent-800);
+	--color-emerald-900: var(--tv-accent-900);
+	--color-emerald-950: var(--tv-accent-950);
+
+	--color-teal-300: var(--tv-accent2-300);
+	--color-teal-400: var(--tv-accent2-400);
+	--color-teal-500: var(--tv-accent2-500);
+	--color-teal-600: var(--tv-accent2-600);
+	--color-teal-950: var(--tv-accent2-950);
+
+	/* Map Tailwind neutral utilities to centralized surface tokens */
+	--color-neutral-100: var(--tv-neutral-100);
+	--color-neutral-200: var(--tv-neutral-200);
+	--color-neutral-300: var(--tv-neutral-300);
+	--color-neutral-400: var(--tv-neutral-400);
+	--color-neutral-500: var(--tv-neutral-500);
+	--color-neutral-600: var(--tv-neutral-600);
+	--color-neutral-700: var(--tv-neutral-700);
+	--color-neutral-800: var(--tv-neutral-800);
+	--color-neutral-900: var(--tv-neutral-900);
+	--color-neutral-950: var(--tv-neutral-950);
+
+	/* Map Tailwind rounded-* utilities to centralized radius tokens */
+	--radius-sm: var(--tv-radius-sm);
+	--radius-md: var(--tv-radius-md);
+	--radius-lg: var(--tv-radius-lg);
+	--radius-xl: var(--tv-radius-xl);
+	--radius-2xl: var(--tv-radius-2xl);
+	--radius-3xl: var(--tv-radius-3xl);
+
+	/* Map Tailwind backdrop-blur-* utilities to centralized blur tokens */
+	--blur-sm: var(--tv-blur-sm);
+	--blur-md: var(--tv-blur-md);
+	--blur-lg: var(--tv-blur-lg);
+	--blur-xl: var(--tv-blur-xl);
+	--blur-2xl: var(--tv-blur-2xl);
+}
+
+html {
+	font-size: var(--tv-font-size);
+}
+
 html,
 body {
-	background-color: #0a0a0a;
-	color: #f5f5f5;
+	background-color: var(--tv-neutral-950);
+	color: var(--tv-neutral-100);
 	overscroll-behavior: none;
 	-webkit-overflow-scrolling: touch;
 	height: 100%;
@@ -17,8 +121,8 @@ input[type='range'].slider-compact {
 	border-radius: 9999px;
 	background: linear-gradient(
 		to right,
-		#10b981 var(--slider-progress, 0%),
-		#262626 var(--slider-progress, 0%)
+		var(--tv-accent-500) var(--slider-progress, 0%),
+		var(--tv-neutral-800) var(--slider-progress, 0%)
 	);
 }
 
@@ -35,7 +139,7 @@ input[type='range'].slider-compact::-moz-range-track {
 }
 
 input[type='range'].slider-compact::-moz-range-progress {
-	background-color: #10b981;
+	background-color: var(--tv-accent-500);
 	height: 4px;
 	border-radius: 9999px;
 }
@@ -47,7 +151,7 @@ input[type='range'].slider-compact::-webkit-slider-thumb {
 	height: 10px;
 	margin-top: -3px;
 	border-radius: 9999px;
-	background: #10b981;
+	background: var(--tv-accent-500);
 	cursor: pointer;
 	border: 1.5px solid rgba(255, 255, 255, 0.6);
 	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
@@ -56,14 +160,14 @@ input[type='range'].slider-compact::-webkit-slider-thumb {
 
 input[type='range'].slider-compact:hover::-webkit-slider-thumb {
 	transform: scale(1.25);
-	background: #34d399;
+	background: var(--tv-accent-400);
 }
 
 input[type='range'].slider-compact::-moz-range-thumb {
 	width: 10px;
 	height: 10px;
 	border-radius: 9999px;
-	background: #10b981;
+	background: var(--tv-accent-500);
 	border: 1.5px solid rgba(255, 255, 255, 0.6);
 	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
 	cursor: pointer;
@@ -72,32 +176,5 @@ input[type='range'].slider-compact::-moz-range-thumb {
 
 input[type='range'].slider-compact:hover::-moz-range-thumb {
 	transform: scale(1.25);
-	background: #34d399;
-}
-
-/* Custom dark obsidian styling for native <select> and <option> controls */
-select {
-	-webkit-appearance: none;
-	-moz-appearance: none;
-	appearance: none;
-	background-color: #111111;
-	color: #f5f5f5;
-	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a3a3a3' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
-	background-repeat: no-repeat;
-	background-position: right 0.65rem center;
-	background-size: 0.75rem;
-	padding-right: 1.9rem !important;
-	color-scheme: dark;
-	cursor: pointer;
-}
-
-select:focus {
-	outline: none;
-	border-color: rgba(16, 185, 129, 0.7);
-}
-
-select option,
-select optgroup {
-	background-color: #141414;
-	color: #f5f5f5;
+	background: var(--tv-accent-400);
 }

@@ -1,0 +1,386 @@
+export type AccentPreset = 'emerald' | 'cyan' | 'violet' | 'rose' | 'amber' | 'blue' | 'mono';
+export type SurfacePreset = 'obsidian' | 'oled' | 'midnight' | 'charcoal';
+export type RadiusPreset = 'sharp' | 'compact' | 'default' | 'soft';
+export type BlurPreset = 'full' | 'subtle' | 'none';
+export type ScalePreset = 'compact' | 'default' | 'large';
+
+export interface ThemeConfig {
+	accent: AccentPreset;
+	surface: SurfacePreset;
+	radius: RadiusPreset;
+	blur: BlurPreset;
+	scale: ScalePreset;
+}
+
+const STORAGE_KEY = 'traxvault_theme_v1';
+
+export const DEFAULT_THEME: ThemeConfig = {
+	accent: 'emerald',
+	surface: 'obsidian',
+	radius: 'default',
+	blur: 'full',
+	scale: 'default'
+};
+
+export const ACCENT_PRESETS: Record<
+	AccentPreset,
+	{
+		label: string;
+		swatch: string;
+		vars: Record<string, string>;
+	}
+> = {
+	emerald: {
+		label: 'Emerald',
+		swatch: '#10b981',
+		vars: {
+			'--tv-accent-200': '#a7f3d0',
+			'--tv-accent-300': '#6ee7b7',
+			'--tv-accent-400': '#34d399',
+			'--tv-accent-500': '#10b981',
+			'--tv-accent-600': '#059669',
+			'--tv-accent-700': '#047857',
+			'--tv-accent-800': '#065f46',
+			'--tv-accent-900': '#064e3b',
+			'--tv-accent-950': '#022c22',
+			'--tv-accent2-300': '#5eead4',
+			'--tv-accent2-400': '#2dd4bf',
+			'--tv-accent2-500': '#14b8a6',
+			'--tv-accent2-600': '#0d9488',
+			'--tv-accent2-950': '#042f2e'
+		}
+	},
+	cyan: {
+		label: 'Cyan',
+		swatch: '#06b6d4',
+		vars: {
+			'--tv-accent-200': '#a5f3fc',
+			'--tv-accent-300': '#67e8f9',
+			'--tv-accent-400': '#22d3ee',
+			'--tv-accent-500': '#06b6d4',
+			'--tv-accent-600': '#0891b2',
+			'--tv-accent-700': '#0e7490',
+			'--tv-accent-800': '#155e75',
+			'--tv-accent-900': '#164e63',
+			'--tv-accent-950': '#083344',
+			'--tv-accent2-300': '#7dd3fc',
+			'--tv-accent2-400': '#38bdf8',
+			'--tv-accent2-500': '#0ea5e9',
+			'--tv-accent2-600': '#0284c7',
+			'--tv-accent2-950': '#082f49'
+		}
+	},
+	violet: {
+		label: 'Violet',
+		swatch: '#8b5cf6',
+		vars: {
+			'--tv-accent-200': '#ddd6fe',
+			'--tv-accent-300': '#c4b5fd',
+			'--tv-accent-400': '#a78bfa',
+			'--tv-accent-500': '#8b5cf6',
+			'--tv-accent-600': '#7c3aed',
+			'--tv-accent-700': '#6d28d9',
+			'--tv-accent-800': '#5b21b6',
+			'--tv-accent-900': '#4c1d95',
+			'--tv-accent-950': '#2e1065',
+			'--tv-accent2-300': '#f0abfc',
+			'--tv-accent2-400': '#e879f9',
+			'--tv-accent2-500': '#d946ef',
+			'--tv-accent2-600': '#c026d3',
+			'--tv-accent2-950': '#4a044e'
+		}
+	},
+	rose: {
+		label: 'Rose',
+		swatch: '#f43f5e',
+		vars: {
+			'--tv-accent-200': '#fecdd3',
+			'--tv-accent-300': '#fda4af',
+			'--tv-accent-400': '#fb7185',
+			'--tv-accent-500': '#f43f5e',
+			'--tv-accent-600': '#e11d48',
+			'--tv-accent-700': '#be123c',
+			'--tv-accent-800': '#9f1239',
+			'--tv-accent-900': '#881337',
+			'--tv-accent-950': '#4c0519',
+			'--tv-accent2-300': '#f9a8d4',
+			'--tv-accent2-400': '#f472b6',
+			'--tv-accent2-500': '#ec4899',
+			'--tv-accent2-600': '#db2777',
+			'--tv-accent2-950': '#500724'
+		}
+	},
+	amber: {
+		label: 'Amber',
+		swatch: '#f59e0b',
+		vars: {
+			'--tv-accent-200': '#fde68a',
+			'--tv-accent-300': '#fcd34d',
+			'--tv-accent-400': '#fbbf24',
+			'--tv-accent-500': '#f59e0b',
+			'--tv-accent-600': '#d97706',
+			'--tv-accent-700': '#b45309',
+			'--tv-accent-800': '#92400e',
+			'--tv-accent-900': '#78350f',
+			'--tv-accent-950': '#451a03',
+			'--tv-accent2-300': '#fdba74',
+			'--tv-accent2-400': '#fb923c',
+			'--tv-accent2-500': '#f97316',
+			'--tv-accent2-600': '#ea580c',
+			'--tv-accent2-950': '#431407'
+		}
+	},
+	blue: {
+		label: 'Blue',
+		swatch: '#3b82f6',
+		vars: {
+			'--tv-accent-200': '#bfdbfe',
+			'--tv-accent-300': '#93c5fd',
+			'--tv-accent-400': '#60a5fa',
+			'--tv-accent-500': '#3b82f6',
+			'--tv-accent-600': '#2563eb',
+			'--tv-accent-700': '#1d4ed8',
+			'--tv-accent-800': '#1e40af',
+			'--tv-accent-900': '#1e3a8a',
+			'--tv-accent-950': '#172554',
+			'--tv-accent2-300': '#a5b4fc',
+			'--tv-accent2-400': '#818cf8',
+			'--tv-accent2-500': '#6366f1',
+			'--tv-accent2-600': '#4f46e5',
+			'--tv-accent2-950': '#1e1b4b'
+		}
+	},
+	mono: {
+		label: 'Monochrome',
+		swatch: '#e5e5e5',
+		vars: {
+			'--tv-accent-200': '#fafafa',
+			'--tv-accent-300': '#f5f5f5',
+			'--tv-accent-400': '#e5e5e5',
+			'--tv-accent-500': '#d4d4d4',
+			'--tv-accent-600': '#a3a3a3',
+			'--tv-accent-700': '#737373',
+			'--tv-accent-800': '#525252',
+			'--tv-accent-900': '#404040',
+			'--tv-accent-950': '#262626',
+			'--tv-accent2-300': '#e5e5e5',
+			'--tv-accent2-400': '#d4d4d4',
+			'--tv-accent2-500': '#a3a3a3',
+			'--tv-accent2-600': '#737373',
+			'--tv-accent2-950': '#171717'
+		}
+	}
+};
+
+export const SURFACE_PRESETS: Record<
+	SurfacePreset,
+	{
+		label: string;
+		swatch: string;
+		vars: Record<string, string>;
+	}
+> = {
+	obsidian: {
+		label: 'Obsidian',
+		swatch: '#0a0a0a',
+		vars: {
+			'--tv-neutral-100': '#f5f5f5',
+			'--tv-neutral-200': '#e5e5e5',
+			'--tv-neutral-300': '#d4d4d4',
+			'--tv-neutral-400': '#a3a3a3',
+			'--tv-neutral-500': '#737373',
+			'--tv-neutral-600': '#525252',
+			'--tv-neutral-700': '#404040',
+			'--tv-neutral-800': '#262626',
+			'--tv-neutral-900': '#171717',
+			'--tv-neutral-950': '#0a0a0a'
+		}
+	},
+	oled: {
+		label: 'OLED Black',
+		swatch: '#000000',
+		vars: {
+			'--tv-neutral-100': '#fafafa',
+			'--tv-neutral-200': '#e5e5e5',
+			'--tv-neutral-300': '#d4d4d4',
+			'--tv-neutral-400': '#999999',
+			'--tv-neutral-500': '#666666',
+			'--tv-neutral-600': '#404040',
+			'--tv-neutral-700': '#262626',
+			'--tv-neutral-800': '#1a1a1a',
+			'--tv-neutral-900': '#0c0c0c',
+			'--tv-neutral-950': '#000000'
+		}
+	},
+	midnight: {
+		label: 'Midnight Slate',
+		swatch: '#090e1a',
+		vars: {
+			'--tv-neutral-100': '#f1f5f9',
+			'--tv-neutral-200': '#e2e8f0',
+			'--tv-neutral-300': '#cbd5e1',
+			'--tv-neutral-400': '#94a3b8',
+			'--tv-neutral-500': '#64748b',
+			'--tv-neutral-600': '#475569',
+			'--tv-neutral-700': '#334155',
+			'--tv-neutral-800': '#1e293b',
+			'--tv-neutral-900': '#0f172a',
+			'--tv-neutral-950': '#070b14'
+		}
+	},
+	charcoal: {
+		label: 'Warm Charcoal',
+		swatch: '#141210',
+		vars: {
+			'--tv-neutral-100': '#f5f5f4',
+			'--tv-neutral-200': '#e7e5e4',
+			'--tv-neutral-300': '#d6d3d1',
+			'--tv-neutral-400': '#a8a29e',
+			'--tv-neutral-500': '#78716c',
+			'--tv-neutral-600': '#57534e',
+			'--tv-neutral-700': '#44403c',
+			'--tv-neutral-800': '#292524',
+			'--tv-neutral-900': '#1c1917',
+			'--tv-neutral-950': '#110f0d'
+		}
+	}
+};
+
+export const RADIUS_PRESETS: Record<RadiusPreset, { label: string; vars: Record<string, string> }> = {
+	sharp: {
+		label: 'Sharp',
+		vars: {
+			'--tv-radius-sm': '0px',
+			'--tv-radius-md': '2px',
+			'--tv-radius-lg': '3px',
+			'--tv-radius-xl': '4px',
+			'--tv-radius-2xl': '5px',
+			'--tv-radius-3xl': '6px'
+		}
+	},
+	compact: {
+		label: 'Crisp',
+		vars: {
+			'--tv-radius-sm': '0.15rem',
+			'--tv-radius-md': '0.25rem',
+			'--tv-radius-lg': '0.35rem',
+			'--tv-radius-xl': '0.5rem',
+			'--tv-radius-2xl': '0.65rem',
+			'--tv-radius-3xl': '0.85rem'
+		}
+	},
+	default: {
+		label: 'Default',
+		vars: {
+			'--tv-radius-sm': '0.25rem',
+			'--tv-radius-md': '0.375rem',
+			'--tv-radius-lg': '0.5rem',
+			'--tv-radius-xl': '0.75rem',
+			'--tv-radius-2xl': '1rem',
+			'--tv-radius-3xl': '1.5rem'
+		}
+	},
+	soft: {
+		label: 'Soft',
+		vars: {
+			'--tv-radius-sm': '0.4rem',
+			'--tv-radius-md': '0.6rem',
+			'--tv-radius-lg': '0.85rem',
+			'--tv-radius-xl': '1.15rem',
+			'--tv-radius-2xl': '1.5rem',
+			'--tv-radius-3xl': '2rem'
+		}
+	}
+};
+
+export const BLUR_PRESETS: Record<BlurPreset, { label: string; vars: Record<string, string> }> = {
+	full: {
+		label: 'Full Glass',
+		vars: {
+			'--tv-blur-sm': '4px',
+			'--tv-blur-md': '12px',
+			'--tv-blur-lg': '16px',
+			'--tv-blur-xl': '24px',
+			'--tv-blur-2xl': '40px'
+		}
+	},
+	subtle: {
+		label: 'Subtle',
+		vars: {
+			'--tv-blur-sm': '2px',
+			'--tv-blur-md': '6px',
+			'--tv-blur-lg': '8px',
+			'--tv-blur-xl': '10px',
+			'--tv-blur-2xl': '14px'
+		}
+	},
+	none: {
+		label: 'Solid (No Blur)',
+		vars: {
+			'--tv-blur-sm': '0px',
+			'--tv-blur-md': '0px',
+			'--tv-blur-lg': '0px',
+			'--tv-blur-xl': '0px',
+			'--tv-blur-2xl': '0px'
+		}
+	}
+};
+
+export const SCALE_PRESETS: Record<ScalePreset, { label: string; fontSize: string }> = {
+	compact: { label: 'Compact', fontSize: '14.5px' },
+	default: { label: 'Default', fontSize: '16px' },
+	large: { label: 'Comfortable', fontSize: '17.5px' }
+};
+
+function applyToDom(cfg: ThemeConfig) {
+	if (typeof document === 'undefined') return;
+	const root = document.documentElement.style;
+	const accentVars = ACCENT_PRESETS[cfg.accent]?.vars || ACCENT_PRESETS.emerald.vars;
+	const surfaceVars = SURFACE_PRESETS[cfg.surface]?.vars || SURFACE_PRESETS.obsidian.vars;
+	const radiusVars = RADIUS_PRESETS[cfg.radius]?.vars || RADIUS_PRESETS.default.vars;
+	const blurVars = BLUR_PRESETS[cfg.blur]?.vars || BLUR_PRESETS.full.vars;
+	const scale = SCALE_PRESETS[cfg.scale]?.fontSize || '16px';
+
+	for (const [k, v] of Object.entries({ ...accentVars, ...surfaceVars, ...radiusVars, ...blurVars })) {
+		root.setProperty(k, v);
+	}
+	root.setProperty('--tv-font-size', scale);
+}
+
+class ThemeStore {
+	config = $state<ThemeConfig>({ ...DEFAULT_THEME });
+	initialized = false;
+
+	init() {
+		if (this.initialized || typeof localStorage === 'undefined') return;
+		this.initialized = true;
+		try {
+			const raw = localStorage.getItem(STORAGE_KEY);
+			if (raw) {
+				const parsed = JSON.parse(raw);
+				this.config = {
+					accent: parsed.accent in ACCENT_PRESETS ? parsed.accent : DEFAULT_THEME.accent,
+					surface: parsed.surface in SURFACE_PRESETS ? parsed.surface : DEFAULT_THEME.surface,
+					radius: parsed.radius in RADIUS_PRESETS ? parsed.radius : DEFAULT_THEME.radius,
+					blur: parsed.blur in BLUR_PRESETS ? parsed.blur : DEFAULT_THEME.blur,
+					scale: parsed.scale in SCALE_PRESETS ? parsed.scale : DEFAULT_THEME.scale
+				};
+			}
+		} catch {}
+		applyToDom(this.config);
+	}
+
+	update(partial: Partial<ThemeConfig>) {
+		this.config = { ...this.config, ...partial };
+		applyToDom(this.config);
+		try {
+			localStorage.setItem(STORAGE_KEY, JSON.stringify(this.config));
+		} catch {}
+	}
+
+	reset() {
+		this.update({ ...DEFAULT_THEME });
+	}
+}
+
+export const theme = new ThemeStore();

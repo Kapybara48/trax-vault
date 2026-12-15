@@ -33,10 +33,25 @@
 		Zap,
 		Download,
 		ArrowDownCircle,
-		RefreshCw
+		RefreshCw,
+		Palette,
+		RotateCcw
 	} from '@lucide/svelte';
 	import { confirmAction, alertAction } from '$lib/services/dialog.svelte.js';
 	import { offlineStorage } from '$lib/services/offline.svelte.js';
+	import {
+		theme,
+		ACCENT_PRESETS,
+		SURFACE_PRESETS,
+		RADIUS_PRESETS,
+		BLUR_PRESETS,
+		SCALE_PRESETS,
+		type AccentPreset,
+		type SurfacePreset,
+		type RadiusPreset,
+		type BlurPreset,
+		type ScalePreset
+	} from '$lib/services/theme.svelte.js';
 	import CustomSelect from '$lib/components/CustomSelect.svelte';
 	import { invalidateAll } from '$app/navigation';
 
@@ -1146,6 +1161,121 @@
 									{ value: '128', label: '128 kbps MP3 (Space Saver)' }
 								]}
 							/>
+						</div>
+					</div>
+
+					<!-- Appearance & Theme Customizer -->
+					<div class="rounded-lg border border-neutral-800 bg-neutral-900/60 p-6 sm:p-8 backdrop-blur-xl shadow-xl space-y-5">
+						<div class="flex items-center justify-between gap-3 border-b border-neutral-800/80 pb-4">
+							<div class="flex items-center gap-3">
+								<div class="flex h-10 w-10 items-center justify-center rounded-md bg-emerald-950/80 border border-emerald-600/40 text-emerald-400">
+									<Palette class="h-5 w-5" />
+								</div>
+								<div>
+									<h2 class="text-base font-bold text-white">Appearance &amp; Theme</h2>
+									<p class="text-xs text-neutral-400">Customize accent color, surface, corner radius, blur &amp; UI scale</p>
+								</div>
+							</div>
+							<button
+								type="button"
+								onclick={() => theme.reset()}
+								class="inline-flex items-center gap-1.5 rounded-xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-300 hover:text-white transition cursor-pointer"
+							>
+								<RotateCcw class="w-3.5 h-3.5" />
+								<span>Reset</span>
+							</button>
+						</div>
+
+						<!-- Accent Color -->
+						<div class="space-y-2">
+							<div class="text-xs font-semibold text-neutral-300">Accent Color</div>
+							<div class="flex flex-wrap gap-2">
+								{#each Object.entries(ACCENT_PRESETS) as [key, preset]}
+									<button
+										type="button"
+										onclick={() => theme.update({ accent: key as AccentPreset })}
+										class="flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold border transition cursor-pointer {theme.config.accent === key
+											? 'bg-emerald-950/70 border-emerald-500 text-white'
+											: 'bg-neutral-950/70 border-neutral-800 text-neutral-400 hover:text-white hover:border-neutral-700'}"
+									>
+										<span class="w-3.5 h-3.5 rounded-full border border-white/25 shrink-0" style="background: {preset.swatch}"></span>
+										<span>{preset.label}</span>
+									</button>
+								{/each}
+							</div>
+						</div>
+
+						<!-- Surface / Background -->
+						<div class="space-y-2">
+							<div class="text-xs font-semibold text-neutral-300">Surface Background</div>
+							<div class="flex flex-wrap gap-2">
+								{#each Object.entries(SURFACE_PRESETS) as [key, preset]}
+									<button
+										type="button"
+										onclick={() => theme.update({ surface: key as SurfacePreset })}
+										class="flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold border transition cursor-pointer {theme.config.surface === key
+											? 'bg-emerald-950/70 border-emerald-500 text-white'
+											: 'bg-neutral-950/70 border-neutral-800 text-neutral-400 hover:text-white hover:border-neutral-700'}"
+									>
+										<span class="w-3.5 h-3.5 rounded-md border border-white/25 shrink-0" style="background: {preset.swatch}"></span>
+										<span>{preset.label}</span>
+									</button>
+								{/each}
+							</div>
+						</div>
+
+						<!-- Corners, Glass Blur & UI Scale -->
+						<div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
+							<div class="space-y-2">
+								<div class="text-xs font-semibold text-neutral-300">Corner Radius</div>
+								<div class="flex flex-wrap gap-1.5">
+									{#each Object.entries(RADIUS_PRESETS) as [key, preset]}
+										<button
+											type="button"
+											onclick={() => theme.update({ radius: key as RadiusPreset })}
+											class="rounded-xl px-2.5 py-1.5 text-xs font-semibold border transition cursor-pointer {theme.config.radius === key
+												? 'bg-emerald-950/70 border-emerald-500 text-emerald-300'
+												: 'bg-neutral-950/70 border-neutral-800 text-neutral-400 hover:text-white'}"
+										>
+											{preset.label}
+										</button>
+									{/each}
+								</div>
+							</div>
+
+							<div class="space-y-2">
+								<div class="text-xs font-semibold text-neutral-300">Glass Blur</div>
+								<div class="flex flex-wrap gap-1.5">
+									{#each Object.entries(BLUR_PRESETS) as [key, preset]}
+										<button
+											type="button"
+											onclick={() => theme.update({ blur: key as BlurPreset })}
+											class="rounded-xl px-2.5 py-1.5 text-xs font-semibold border transition cursor-pointer {theme.config.blur === key
+												? 'bg-emerald-950/70 border-emerald-500 text-emerald-300'
+												: 'bg-neutral-950/70 border-neutral-800 text-neutral-400 hover:text-white'}"
+										>
+											{preset.label}
+										</button>
+									{/each}
+								</div>
+							</div>
+
+							<div class="space-y-2">
+								<div class="text-xs font-semibold text-neutral-300">UI Scale</div>
+								<div class="flex flex-wrap gap-1.5">
+									{#each Object.entries(SCALE_PRESETS) as [key, preset]}
+										<button
+											type="button"
+											onclick={() => theme.update({ scale: key as ScalePreset })}
+											class="rounded-xl px-2.5 py-1.5 text-xs font-semibold border transition cursor-pointer {theme.config.scale === key
+												? 'bg-emerald-950/70 border-emerald-500 text-emerald-300'
+												: 'bg-neutral-950/70 border-neutral-800 text-neutral-400 hover:text-white'}"
+										>
+											{preset.label}
+										</button>
+									{/each}
+								</div>
+							</div>
 						</div>
 					</div>
 				</div>

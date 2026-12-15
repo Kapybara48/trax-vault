@@ -7,6 +7,7 @@
 	import SyncRoomModal from '$lib/components/SyncRoomModal.svelte';
 	import ConfirmModal from '$lib/components/ConfirmModal.svelte';
 	import { player } from '$lib/services/player.svelte.js';
+	import { theme } from '$lib/services/theme.svelte.js';
 	import { APP_VERSION } from '$lib/version.js';
 	import type { LayoutData } from './$types.js';
 
@@ -22,6 +23,7 @@
 	let audioElement = $state<HTMLAudioElement | null>(null);
 
 	onMount(() => {
+		theme.init();
 		if (audioElement) {
 			player.init(audioElement);
 		}
