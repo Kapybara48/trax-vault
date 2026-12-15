@@ -32,9 +32,6 @@
 		height="120"
 		rx="30"
 		fill="url(#tvLogoBgGrad)"
-		stroke="var(--tv-accent-500)"
-		stroke-width="2.5"
-		stroke-opacity="0.5"
 	/>
 
 	<!-- Outer Vinyl Rim -->

@@ -86,7 +86,7 @@
 		<!-- Brand Logo -->
 		<div class="flex items-center gap-6">
 			<a href={isAdmin ? '/' : '/player'} class="flex items-center gap-2.5 transition hover:opacity-90">
-				<div class="flex h-9 w-9 items-center justify-center rounded-xl overflow-hidden shadow-lg shadow-emerald-500/20 border border-emerald-500/30 bg-neutral-900 shrink-0">
+				<div class="flex h-9 w-9 items-center justify-center shrink-0">
 					<BrandLogo class="h-full w-full" />
 				</div>
 				<div>
