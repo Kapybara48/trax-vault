@@ -160,21 +160,10 @@
 			</nav>
 		</div>
 
-		<!-- Action Buttons & User Menu -->
+		<!-- User Menu -->
 		<div class="flex items-center gap-2 sm:gap-3">
-			{#if isAdmin}
-				<a
-					href="/add"
-					class="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-semibold text-white shadow-md shadow-emerald-600/30 transition hover:bg-emerald-500 active:scale-95 shrink-0"
-				>
-					<Plus class="h-4 w-4" />
-					<span class="hidden sm:inline">Add Album</span>
-					<span class="sm:hidden">Add</span>
-				</a>
-			{/if}
-
 			{#if user && !authDisabled}
-				<div class="flex items-center gap-1.5 {isAdmin ? 'pl-2 border-l border-neutral-800' : ''}">
+				<div class="flex items-center gap-1.5">
 					<a
 						href="/settings"
 						class="flex items-center gap-1.5 text-xs font-medium text-neutral-300 bg-neutral-900 border border-neutral-800 rounded-xl px-2 sm:px-2.5 py-1.5 hover:border-emerald-600/50 hover:text-white transition"

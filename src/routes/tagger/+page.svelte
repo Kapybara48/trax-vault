@@ -1765,9 +1765,9 @@
 	{/if}
 </svelte:head>
 
-<div class="w-full px-3 sm:px-5 lg:px-6 py-3 space-y-3">
+<div class="w-full h-full flex flex-col overflow-hidden min-h-0 px-3 sm:px-5 lg:px-6 py-3 gap-3">
 	<!-- Studio Header with Wizard Step Indicator -->
-	<div class="flex items-center justify-between gap-3">
+	<div class="flex items-center justify-between gap-3 shrink-0">
 		<div class="flex items-center gap-3 min-w-0">
 			<Tag class="h-4 w-4 text-emerald-400 shrink-0" />
 			<h1 class="text-base sm:text-lg font-black text-white flex items-center gap-2 truncate">
@@ -1919,10 +1919,10 @@
 
 	<!-- STEP 1: Select Album & MusicBrainz Release -->
 	{#if taggerStep === 1}
-	<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+	<div class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 overflow-hidden">
 		<!-- Left Pane: Mode Switcher & Item List (col-span-3 when open) -->
 		{#if showLibrarySidebar}
-			<div class="lg:col-span-3 min-w-0 rounded-3xl border border-neutral-800 bg-neutral-900/50 p-4 sm:p-5 backdrop-blur-xl shadow-xl space-y-4 animate-in fade-in duration-200">
+			<div class="lg:col-span-3 min-w-0 h-full min-h-0 flex flex-col rounded-3xl border border-neutral-800 bg-neutral-900/50 p-4 backdrop-blur-xl shadow-xl gap-3 overflow-hidden animate-in fade-in duration-200">
 			<!-- Mode Switcher Tabs: Vault Albums vs Scanned Folders -->
 			<div class="grid grid-cols-2 p-1 rounded-2xl bg-neutral-950 border border-neutral-800/90 shadow-inner">
 				<button
@@ -1985,13 +1985,6 @@
 						</button>
 						<button
 							type="button"
-							onclick={() => (sidebarFilter = 'unverified')}
-							class="px-2.5 py-1 rounded-lg border transition whitespace-nowrap {sidebarFilter === 'unverified' ? 'bg-emerald-950/80 border-emerald-600 text-emerald-300 font-bold' : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'}"
-						>
-							Needs Verification
-						</button>
-						<button
-							type="button"
 							onclick={() => (sidebarFilter = 'needs_attention')}
 							class="px-2.5 py-1 rounded-lg border transition whitespace-nowrap {sidebarFilter === 'needs_attention' ? 'bg-emerald-950/80 border-emerald-600 text-emerald-300 font-bold' : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'}"
 						>
@@ -2001,7 +1994,7 @@
 				</div>
 
 				<!-- Album Cards List -->
-				<div class="space-y-1.5 max-h-[580px] overflow-y-auto pr-1">
+				<div class="space-y-1.5 flex-1 min-h-0 overflow-y-auto pr-1">
 					{#each filteredAlbums as alb (alb.id)}
 						<button
 							type="button"
@@ -2097,7 +2090,7 @@
 				</div>
 
 				<!-- Scanned Folder Cards List -->
-				<div class="space-y-1.5 max-h-[580px] overflow-y-auto pr-1">
+				<div class="space-y-1.5 flex-1 min-h-0 overflow-y-auto pr-1">
 					{#each filteredFolders as fld, idx (`${fld.folder_path}::${idx}`)}
 						<button
 							type="button"
@@ -2156,20 +2149,17 @@
 	{/if}
 
 	<!-- Right Pane: Main Tagger Studio (col-span-9 when sidebar open, col-span-12 when collapsed) -->
-	<div class="{showLibrarySidebar ? 'lg:col-span-9' : 'lg:col-span-12'} min-w-0 space-y-2.5 transition-all duration-200">
+	<div class="{showLibrarySidebar ? 'lg:col-span-9' : 'lg:col-span-12'} min-w-0 h-full min-h-0 flex flex-col gap-2.5 overflow-hidden transition-all duration-200">
 			{#if (taggerMode === 'albums' && !selectedAlbum) || (taggerMode === 'folders' && !selectedFolderPath)}
 				<div class="rounded-3xl border border-neutral-800 bg-neutral-900/40 p-12 text-center backdrop-blur-xl">
 					<Tag class="h-10 w-10 text-neutral-600 mx-auto mb-3" />
 					<h3 class="text-base font-bold text-white">
 						{taggerMode === 'albums' ? 'Select an Album to Tag' : 'Select a Folder to Tag'}
 					</h3>
-					<p class="text-xs text-neutral-400 mt-1 max-w-sm mx-auto">
-						Choose any album from your library or a scanned music folder on the left to start automatic MusicBrainz matching.
-					</p>
 				</div>
 			{:else}
-				<!-- Album / Folder Hero Section with Live Artwork Comparison -->
-				<div class="rounded-3xl border border-neutral-800 bg-neutral-900/60 p-5 backdrop-blur-xl shadow-xl space-y-5">
+				<!-- Album / Folder Hero Section with Full-Height Candidates Grid -->
+				<div class="flex-1 min-h-0 flex flex-col rounded-3xl border border-neutral-800 bg-neutral-900/60 p-4 sm:p-5 backdrop-blur-xl shadow-xl gap-4 overflow-hidden">
 					<div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
 						<div class="flex items-center gap-4 min-w-0 flex-1">
 							<!-- Local Artwork Preview -->
@@ -2321,25 +2311,23 @@
 								>
 									Edit Metadata
 								</button>
-								<button
-									type="button"
-									onclick={() => (taggerStep = 2)}
-									class="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 px-4 py-1.5 text-xs font-black text-white shadow-md hover:brightness-110 active:scale-95 transition cursor-pointer"
-								>
-									<span>Connect Songs (Step 2) ➔</span>
-								</button>
 							</div>
 						</div>
 					{/if}
 
-					<!-- Candidate Releases Selection Grid -->
+					<!-- Candidate Releases Selection Grid (Full Available Height) -->
 					{#if candidateReleases.length > 0}
-						<div class="space-y-2">
-							<div class="flex items-center justify-between text-xs text-neutral-400 font-semibold uppercase tracking-wider">
-								<span>Select Official MusicBrainz Release ({candidateReleases.length} candidates):</span>
+						<div class="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
+							<div class="flex items-center justify-between text-xs text-neutral-400 font-semibold uppercase tracking-wider shrink-0">
+								<span>MusicBrainz Releases ({candidateReleases.length})</span>
+								{#if releaseDetail}
+									<span class="text-[11px] font-normal normal-case text-emerald-300 truncate max-w-md">
+										Selected: <strong class="font-bold">{releaseDetail.title}</strong> ({overallScore}% match)
+									</span>
+								{/if}
 							</div>
 
-							<div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 max-h-72 overflow-y-auto pr-1">
+							<div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 flex-1 min-h-0 overflow-y-auto content-start pr-1">
 								{#each candidateReleases as rel (rel.id)}
 									<div
 										role="button"
@@ -2412,29 +2400,6 @@
 						</div>
 					{/if}
 				</div>
-
-				<!-- Bottom Confirm CTA Bar when ready -->
-				{#if releaseDetail && matches.length > 0}
-					<div class="rounded-2xl border border-emerald-600/40 bg-emerald-950/30 p-4 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-lg">
-						<div class="flex items-center gap-2.5">
-							<CheckCircle2 class="h-5 w-5 text-emerald-400 shrink-0" />
-							<div>
-								<h4 class="text-xs font-bold text-emerald-200">Release Selected: {releaseDetail.title}</h4>
-								<p class="text-[11px] text-emerald-300/80">
-									{matches.length} files in storage matched against {releaseDetail.tracks.length} official tracks ({overallScore}% confidence score).
-								</p>
-							</div>
-						</div>
-
-						<button
-							type="button"
-							onclick={() => (taggerStep = 2)}
-							class="w-full sm:w-auto flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 px-5 py-2.5 text-xs font-black text-white shadow-md shadow-emerald-600/30 hover:brightness-110 active:scale-95 transition cursor-pointer"
-						>
-							<span>Proceed to Full-Screen Song Connector ➔</span>
-						</button>
-					</div>
-				{/if}
 			{/if}
 		</div>
 	</div>
@@ -2494,33 +2459,24 @@
 				</div>
 			</div>
 
-			<!-- Options Checkboxes & Write Button -->
-			<div class="flex items-center gap-3 shrink-0">
-				<label class="flex items-center gap-1 cursor-pointer select-none text-[11px] text-neutral-300" title="Rename files on disk to '01. Artist - Title.ext'">
-					<input
-						type="checkbox"
-						bind:checked={optRenameFiles}
-						class="rounded border-neutral-700 text-emerald-600 focus:ring-emerald-500 bg-neutral-950 h-3.5 w-3.5"
-					/>
+			<!-- Custom-Styled Toggle Switches & Write Button -->
+			<div class="flex items-center gap-3.5 shrink-0">
+				<label class="inline-flex items-center gap-2 cursor-pointer select-none text-[11px]" title="Rename files on disk to '01. Artist - Title.ext'">
+					<input type="checkbox" bind:checked={optRenameFiles} class="sr-only peer" />
+					<div class="w-8 h-4.5 bg-neutral-800 border border-neutral-700 rounded-full peer peer-checked:bg-amber-500/80 peer-checked:border-amber-400 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3 after:h-3 after:bg-white after:rounded-full after:transition-all peer-checked:after:translate-x-3.5"></div>
 					<span class="{optRenameFiles ? 'text-amber-300 font-semibold' : 'text-neutral-400'}">Rename</span>
 				</label>
 
-				<label class="flex items-center gap-1 cursor-pointer select-none text-[11px] text-neutral-300" title="Download front cover as cover.jpg">
-					<input
-						type="checkbox"
-						bind:checked={optUpdateCover}
-						class="rounded border-neutral-700 text-emerald-600 focus:ring-emerald-500 bg-neutral-950 h-3.5 w-3.5"
-					/>
+				<label class="inline-flex items-center gap-2 cursor-pointer select-none text-[11px]" title="Download front cover as cover.jpg">
+					<input type="checkbox" bind:checked={optUpdateCover} class="sr-only peer" />
+					<div class="w-8 h-4.5 bg-neutral-800 border border-neutral-700 rounded-full peer peer-checked:bg-emerald-500 peer-checked:border-emerald-400 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3 after:h-3 after:bg-white after:rounded-full after:transition-all peer-checked:after:translate-x-3.5"></div>
 					<span class="{optUpdateCover ? 'text-emerald-300 font-semibold' : 'text-neutral-400'}">Cover</span>
 				</label>
 
 				{#if taggerMode === 'folders' && !currentFolderData?.already_in_vault}
-					<label class="flex items-center gap-1 cursor-pointer select-none text-[11px] text-neutral-300" title="Import album into Trax Vault library">
-						<input
-							type="checkbox"
-							bind:checked={optImportToVault}
-							class="rounded border-neutral-700 text-emerald-600 focus:ring-emerald-500 bg-neutral-950 h-3.5 w-3.5"
-						/>
+					<label class="inline-flex items-center gap-2 cursor-pointer select-none text-[11px]" title="Import album into Trax Vault library">
+						<input type="checkbox" bind:checked={optImportToVault} class="sr-only peer" />
+						<div class="w-8 h-4.5 bg-neutral-800 border border-neutral-700 rounded-full peer peer-checked:bg-emerald-500 peer-checked:border-emerald-400 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3 after:h-3 after:bg-white after:rounded-full after:transition-all peer-checked:after:translate-x-3.5"></div>
 						<span class="{optImportToVault ? 'text-emerald-300 font-semibold' : 'text-neutral-400'}">Import</span>
 					</label>
 				{/if}

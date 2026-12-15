@@ -697,24 +697,18 @@
 
 <div class="mx-auto max-w-7xl px-4 py-6 sm:px-6">
 	<!-- Page Header -->
-	<div class="mb-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-		<div>
-			<div class="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-emerald-400">
-				<FolderSync class="h-4 w-4" />
-				Music File Scanner
+	<div class="mb-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+		<div class="flex flex-wrap items-center gap-3">
+			<div class="flex items-center gap-2">
+				<FolderSync class="h-5 w-5 text-emerald-400" />
+				<h1 class="text-xl sm:text-2xl font-black text-white">Library Scanner</h1>
 			</div>
-			<h1 class="mt-1 text-2xl sm:text-3xl font-black text-white">
-				Scan Library & Import Tracks
-			</h1>
-			<div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-neutral-400">
-				<span>Scan local files, read metadata and lyrics, and import to your vault.</span>
-				{#if scannedAt}
-					<span class="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 border border-neutral-800 px-2.5 py-0.5 text-[10px] font-mono text-neutral-300">
-						<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#10b981]"></span>
-						Snapshot: {formatScannedAt(scannedAt)} ({totalFiles} files)
-					</span>
-				{/if}
-			</div>
+			{#if scannedAt}
+				<span class="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 border border-neutral-800 px-2.5 py-0.5 text-[10px] font-mono text-neutral-300">
+					<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#10b981]"></span>
+					{formatScannedAt(scannedAt)} ({totalFiles} files)
+				</span>
+			{/if}
 		</div>
 
 		<!-- Actions -->
@@ -803,33 +797,6 @@
 		</div>
 	{/if}
 
-	<!-- MusicBrainz Tagger Studio Helper Banner -->
-	<div class="mb-6 rounded-2xl border border-emerald-900/60 bg-gradient-to-r from-emerald-950/40 via-neutral-900/50 to-neutral-900/40 p-4 sm:p-5 backdrop-blur-md shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-		<div class="flex items-start gap-3.5">
-			<div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-950/80 border border-emerald-500/40 text-emerald-400">
-				<Tag class="h-5 w-5" />
-			</div>
-			<div class="text-xs leading-relaxed">
-				<div class="flex items-center gap-2">
-					<h3 class="font-bold text-white text-sm">Need to tag or identify unknown audio files?</h3>
-					<span class="rounded-md bg-emerald-900/60 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-300 uppercase tracking-wider">
-						Tagger Studio
-					</span>
-				</div>
-				<p class="text-neutral-400 mt-1">
-					Use Trax Vault's native MusicBrainz Tagger to search official releases, align tracks, download high-res artwork, and write embedded tags directly to your library.
-				</p>
-			</div>
-		</div>
-		<a
-			href="/tagger"
-			class="shrink-0 flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-emerald-600/30 hover:bg-emerald-500 transition active:scale-95"
-		>
-			<Tag class="h-4 w-4" />
-			<span>Open Tagger Studio</span>
-		</a>
-	</div>
-
 	{#if duplicateScannedPairs.length > 0}
 		<div class="mb-6 rounded-2xl border border-amber-500/40 bg-amber-950/25 p-4 sm:p-5 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
 			<div class="flex items-start gap-3.5">
@@ -861,199 +828,48 @@
 		</div>
 	{/if}
 
-	<!-- Library Path Configuration Box with Autocomplete -->
-	<div class="mb-8 rounded-2xl border border-neutral-800 bg-neutral-900/40 p-4 sm:p-5">
-		<div class="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
-			<div id="path-input-container" class="relative flex-1 w-full">
-				<div class="flex items-center gap-3">
-					<div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-neutral-800 text-emerald-400">
-						<Folder class="h-5 w-5" />
-					</div>
-					<div class="min-w-0 flex-1">
-						<label class="block text-xs font-semibold text-neutral-300">
-							Server Music Directory Path
-						</label>
-						<div class="relative mt-1">
-							<input
-								type="text"
-								bind:value={libraryPathInput}
-								oninput={handlePathInput}
-								onfocus={handlePathFocus}
-								onkeydown={(e) => {
-									if (e.key === 'Enter') {
-										rescan();
-									}
-								}}
-								placeholder="/music or ./music"
-								class="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs font-mono text-neutral-200 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
-							/>
-
-							<!-- Autocomplete Dropdown Menu -->
-							{#if showSuggestions && pathSuggestions.length > 0}
-								<div class="absolute left-0 right-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-xl border border-neutral-700 bg-neutral-900 shadow-2xl divide-y divide-neutral-800">
-									<div class="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-400 bg-neutral-950/60">
-										Matching System Folders:
-									</div>
-									{#each pathSuggestions as suggestion}
-										<button
-											type="button"
-											onclick={() => selectPath(suggestion)}
-											class="w-full text-left px-3 py-2 text-xs font-mono text-neutral-300 hover:bg-emerald-950/60 hover:text-emerald-300 flex items-center justify-between transition"
-										>
-											<span class="truncate">{suggestion}</span>
-											<span class="text-[10px] text-neutral-500 ml-2 shrink-0">Select</span>
-										</button>
-									{/each}
-								</div>
-							{/if}
-						</div>
-					</div>
-				</div>
-
-				<!-- Quick Path Badges -->
-				<div class="mt-2.5 flex flex-wrap items-center gap-1.5 pl-13">
-					<span class="text-[11px] text-neutral-500">Quick folders:</span>
-					{#each quickPaths as qPath}
-						<button
-							type="button"
-							onclick={() => selectPath(qPath, true)}
-							class="rounded-md bg-neutral-800/90 px-2 py-0.5 text-[11px] font-mono text-neutral-300 hover:bg-emerald-900/60 hover:text-emerald-300 border border-neutral-700/60 transition"
-						>
-							{qPath}
-						</button>
-					{/each}
-				</div>
-			</div>
-
-			<!-- Status indicator on right -->
-			<div class="text-xs text-neutral-400 sm:text-right shrink-0">
-				{#if dirExists}
-					<span class="inline-flex items-center gap-1 text-emerald-400 font-semibold">
-						<CheckCircle2 class="h-3.5 w-3.5" />
-						Directory Connected
-					</span>
-					<p class="text-[11px] text-neutral-500 mt-0.5">{totalFiles} audio files discovered</p>
-				{:else}
-					<span class="inline-flex items-center gap-1 text-amber-400 font-semibold">
-						<AlertTriangle class="h-3.5 w-3.5" />
-						Directory not found
-					</span>
-					<p class="text-[11px] text-neutral-500 mt-0.5">Mount folder in Docker or pick an existing directory</p>
-				{/if}
-			</div>
-		</div>
-	</div>
-
 	<!-- Scanned Albums & Tracks List -->
 	{#if scannedAlbums.length > 0}
 		<div class="space-y-4">
-			<!-- Header & Local Search / Filter Toolbar -->
-			<div class="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-4 shadow-sm">
-				<div class="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+			<!-- Local Search Toolbar -->
+			<div class="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-3.5 shadow-sm">
+				<div class="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
 					<!-- Local search input -->
 					<div class="relative flex-1 max-w-md">
 						<Search class="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-500" />
 						<input
 							type="text"
 							bind:value={scanSearch}
-							placeholder="Filter discovered songs or albums..."
+							placeholder="Search discovered songs or albums..."
 							class="w-full rounded-xl border border-neutral-700 bg-neutral-950 pl-10 pr-4 py-1.5 text-xs text-neutral-200 placeholder-neutral-500 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
 						/>
 					</div>
 
-					<!-- Filter Pills -->
-					<div class="flex flex-wrap items-center gap-1.5">
-						<button
-							type="button"
-							onclick={() => (scanFilter = 'all')}
-							class="rounded-lg px-2.5 py-1 text-xs font-semibold transition {scanFilter === 'all' ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/30' : 'bg-neutral-800 text-neutral-400 hover:text-white'}"
-						>
-							All
-						</button>
-						<button
-							type="button"
-							onclick={() => (scanFilter = 'censored')}
-							class="rounded-lg px-2.5 py-1 text-xs font-semibold transition {scanFilter === 'censored' ? 'bg-rose-600 text-white' : 'bg-neutral-800 text-neutral-400 hover:text-white'}"
-						>
-							Censored
-						</button>
-						<button
-							type="button"
-							onclick={() => (scanFilter = 'missing_lyrics')}
-							class="rounded-lg px-2.5 py-1 text-xs font-semibold transition {scanFilter === 'missing_lyrics' ? 'bg-amber-600 text-white' : 'bg-neutral-800 text-neutral-400 hover:text-white'}"
-						>
-							Missing Lyrics
-						</button>
-						<button
-							type="button"
-							onclick={() => (scanFilter = 'unsynced_lrc')}
-							class="rounded-lg px-2.5 py-1 text-xs font-semibold transition {scanFilter === 'unsynced_lrc' ? 'bg-amber-700 text-white' : 'bg-neutral-800 text-neutral-400 hover:text-white'}"
-						>
-							Unsynced LRC
-						</button>
-						<button
-							type="button"
-							onclick={() => (scanFilter = 'censored_lrc')}
-							class="rounded-lg px-2.5 py-1 text-xs font-semibold transition {scanFilter === 'censored_lrc' ? 'bg-orange-600 text-white' : 'bg-neutral-800 text-neutral-400 hover:text-white'}"
-						>
-							Censored LRC
-						</button>
-						<button
-							type="button"
-							onclick={() => (scanFilter = 'bad_quality')}
-							class="rounded-lg px-2.5 py-1 text-xs font-semibold transition {scanFilter === 'bad_quality' ? 'bg-rose-600 text-white' : 'bg-neutral-800 text-neutral-400 hover:text-white'}"
-						>
-							Bad Quality
-						</button>
-						<button
-							type="button"
-							onclick={() => (scanFilter = 'not_in_vault')}
-							class="rounded-lg px-2.5 py-1 text-xs font-semibold transition {scanFilter === 'not_in_vault' ? 'bg-teal-600 text-white' : 'bg-neutral-800 text-neutral-400 hover:text-white'}"
-						>
-							Not In Vault
-						</button>
-						<button
-							type="button"
-							onclick={() => (scanFilter = 'in_vault')}
-							class="rounded-lg px-2.5 py-1 text-xs font-semibold transition {scanFilter === 'in_vault' ? 'bg-emerald-600 text-white' : 'bg-neutral-800 text-neutral-400 hover:text-white'}"
-						>
-							In Vault
-						</button>
-					</div>
-
 					<!-- Selection shortcuts -->
-					<div class="flex items-center gap-2 border-t md:border-t-0 md:border-l border-neutral-800 pt-2 md:pt-0 md:pl-3 text-xs">
+					<div class="flex items-center gap-2 text-xs">
+						<span class="text-[11px] text-neutral-400 mr-2">
+							<strong class="text-white">{displayedAlbums.length}</strong> / {scannedAlbums.length} albums
+						</span>
 						<button
 							type="button"
 							onclick={() => selectAllFiltered(true)}
-							class="text-emerald-400 hover:underline font-semibold"
+							class="text-emerald-400 hover:underline font-semibold cursor-pointer"
 						>
-							Select Filtered
+							Select All
 						</button>
 						<span class="text-neutral-600">•</span>
 						<button
 							type="button"
 							onclick={() => selectAllFiltered(false)}
-							class="text-neutral-400 hover:underline font-semibold"
+							class="text-neutral-400 hover:underline font-semibold cursor-pointer"
 						>
-							Deselect Filtered
+							Deselect All
 						</button>
 					</div>
 				</div>
 
-				<div class="mt-2.5 flex items-center justify-between text-[11px] text-neutral-400">
-					<span>
-						Showing <strong class="text-white font-bold">{displayedAlbums.length}</strong> of {scannedAlbums.length} albums
-					</span>
-					{#if scanFilter === 'in_vault' && displayedAlbums.some((a) => a.already_in_vault)}
-						<button
-							type="button"
-							onclick={unvaultAllFiltered}
-							class="text-xs font-bold text-rose-400 hover:text-rose-300 transition"
-						>
-							Remove All Filtered from Vault ({displayedAlbums.filter((a) => a.already_in_vault).length} albums) →
-						</button>
-					{:else if selectedAlbumsToImport.length > 0}
+				{#if selectedAlbumsToImport.length > 0}
+					<div class="mt-2.5 flex items-center justify-end">
 						<button
 							type="button"
 							onclick={importAllSelected}
@@ -1062,8 +878,8 @@
 						>
 							Import All Selected ({selectedAlbumsToImport.length} albums) →
 						</button>
-					{/if}
-				</div>
+					</div>
+				{/if}
 			</div>
 
 			{#each displayedAlbums as album (album.album_key)}

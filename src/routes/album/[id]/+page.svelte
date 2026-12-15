@@ -501,15 +501,6 @@
 						</span>
 					{/if}
 
-					<!-- Verification Progress Badge -->
-					<span
-						class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold border transition whitespace-nowrap {checkedCount === tracks.length && tracks.length > 0 ? 'bg-emerald-950/80 text-emerald-300 border-emerald-600' : 'bg-neutral-900/80 text-neutral-300 border-neutral-700'}"
-						title="Manually checked songs (100% verified metadata & audio)"
-					>
-						<CheckCircle2 class="h-4 w-4 {checkedCount === tracks.length && tracks.length > 0 ? 'text-emerald-400' : 'text-neutral-500'}" />
-						<span>{checkedCount}/{tracks.length} Checked</span>
-					</span>
-
 					{#if badQualityCount > 0}
 						<span class="rounded-lg bg-rose-950/70 px-2.5 py-1 text-xs font-medium text-rose-300 border border-rose-800 whitespace-nowrap">
 							{badQualityCount} Bad Quality

@@ -835,6 +835,7 @@ export function getAlbums(searchQuery?: string, filter?: string, options?: Searc
 			SUM(CASE WHEN ${albumCensorshipIssueCond} THEN 1 ELSE 0 END) as censored_count,
 			SUM(CASE WHEN t.lyrics = 'missing' THEN 1 ELSE 0 END) as missing_lyrics_count,
 			SUM(CASE WHEN t.is_missing = 1 THEN 1 ELSE 0 END) as missing_tracks_count,
+			SUM(CASE WHEN t.needs_attention = 1 THEN 1 ELSE 0 END) as needs_attention_count,
 			SUM(CASE WHEN t.manually_checked = 1 THEN 1 ELSE 0 END) as checked_count
 	`;
 
@@ -1087,6 +1088,7 @@ export function getAlbumById(id: number): { album: Album; tracks: Track[] } | nu
 			SUM(CASE WHEN t.censorship = 'censored' THEN 1 ELSE 0 END) as censored_count,
 			SUM(CASE WHEN t.lyrics = 'missing' THEN 1 ELSE 0 END) as missing_lyrics_count,
 			SUM(CASE WHEN t.is_missing = 1 THEN 1 ELSE 0 END) as missing_tracks_count,
+			SUM(CASE WHEN t.needs_attention = 1 THEN 1 ELSE 0 END) as needs_attention_count,
 			SUM(CASE WHEN t.manually_checked = 1 THEN 1 ELSE 0 END) as checked_count
 		FROM albums a
 		LEFT JOIN tracks t ON t.album_id = a.id
@@ -3263,7 +3265,31 @@ export function recordListeningEvent(input: ListeningEventInput): boolean {
 	}
 
 	const tx = db.transaction(() => {
-		if (playedAtSql) {
+		const effectivePlayedAt = playedAtSql || new Date().toISOString().replace('T', ' ').slice(0, 19);
+
+		// Coalesce consecutive delta flushes for the same (user, track) within 5 minutes
+		// so a single play session doesn't create 10 duplicate rows in Recently Played
+		const existingRecent = db
+			.prepare(
+				`SELECT id, played_at FROM listening_events
+				 WHERE user_id = ? AND track_id = ?
+				   AND ABS(strftime('%s', ?) - strftime('%s', played_at)) <= 300
+				 ORDER BY id DESC
+				 LIMIT 1`
+			)
+			.get(input.userId, trackRow.id, effectivePlayedAt) as { id: number; played_at: string } | undefined;
+
+		if (existingRecent) {
+			db.prepare(
+				`UPDATE listening_events
+				 SET listened_ms = listened_ms + ?,
+				     completed = MAX(completed, ?),
+				     counted_play = MAX(counted_play, ?),
+				     skipped = CASE WHEN MAX(completed, ?) = 1 THEN 0 ELSE MAX(skipped, ?) END,
+				     played_at = MAX(played_at, ?)
+				 WHERE id = ?`
+			).run(listenedMs, completed, countedPlay, completed, skipped, effectivePlayedAt, existingRecent.id);
+		} else {
 			db.prepare(
 				`INSERT INTO listening_events (
 					user_id, track_id, album_id, artist, genre, format, quality_rating,
@@ -3283,28 +3309,7 @@ export function recordListeningEvent(input: ListeningEventInput): boolean {
 				countedPlay,
 				skipped,
 				source,
-				playedAtSql
-			);
-		} else {
-			db.prepare(
-				`INSERT INTO listening_events (
-					user_id, track_id, album_id, artist, genre, format, quality_rating,
-					listened_ms, track_duration_ms, completed, counted_play, skipped, source
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-			).run(
-				input.userId,
-				trackRow.id,
-				trackRow.album_id,
-				trackRow.artist,
-				trackRow.genre,
-				trackRow.format,
-				trackRow.quality_rating,
-				listenedMs,
-				trackRow.duration_ms,
-				completed,
-				countedPlay,
-				skipped,
-				source
+				effectivePlayedAt
 			);
 		}
 
@@ -3420,8 +3425,14 @@ function computeStreaks(userId: number | null): { currentStreakDays: number; lon
 export function getUserListeningStats(
 	userId: number | null,
 	range: StatsTimeRange = '30d',
-	songQuery?: string
+	songQuery?: string,
+	limit?: number
 ) {
+	const safeLimit = limit ? Math.min(Math.max(Math.floor(limit), 10), 500) : null;
+	const songsLimit = safeLimit ?? 50;
+	const artistsLimit = safeLimit ?? 20;
+	const albumsLimit = safeLimit ?? 20;
+	const recentLimit = safeLimit ?? 30;
 	const rangeClause = buildRangeWhereClause(range, 'le');
 	const userClause = userId !== null ? 'le.user_id = ?' : '1 = 1';
 	const baseParams: any[] = userId !== null ? [userId] : [];
@@ -3497,9 +3508,9 @@ export function getUserListeningStats(
 			 WHERE ${whereSql} ${songFilterClause}
 			 GROUP BY t.id
 			 ORDER BY listenedMs DESC, playCount DESC
-			 LIMIT 50`
+			 LIMIT ?`
 		)
-		.all(...songParams) as Array<{
+		.all(...songParams, songsLimit) as Array<{
 		trackId: number;
 		albumId: number;
 		title: string;
@@ -3529,9 +3540,9 @@ export function getUserListeningStats(
 			 WHERE ${whereSql}
 			 GROUP BY LOWER(COALESCE(NULLIF(TRIM(le.artist), ''), 'Unknown Artist'))
 			 ORDER BY listenedMs DESC, playCount DESC
-			 LIMIT 20`
+			 LIMIT ?`
 		)
-		.all(...baseParams) as Array<{
+		.all(...baseParams, artistsLimit) as Array<{
 		artist: string;
 		listenedMs: number;
 		playCount: number;
@@ -3556,9 +3567,9 @@ export function getUserListeningStats(
 			 WHERE ${whereSql}
 			 GROUP BY a.id
 			 ORDER BY listenedMs DESC, playCount DESC
-			 LIMIT 20`
+			 LIMIT ?`
 		)
-		.all(...baseParams) as Array<{
+		.all(...baseParams, albumsLimit) as Array<{
 		albumId: number;
 		title: string;
 		artist: string;
@@ -3667,8 +3678,9 @@ export function getUserListeningStats(
 		}
 	}
 
-	// 9. Recently Played History
-	const recentPlays = db
+	// 9. Recently Played History (collapse consecutive identical-track flushes so historical rows stay clean)
+	const rawRecentLimit = Math.min(recentLimit * 6, 1500);
+	const rawRecentPlays = db
 		.prepare(
 			`SELECT
 				le.id as eventId,
@@ -3688,9 +3700,9 @@ export function getUserListeningStats(
 			 LEFT JOIN albums a ON a.id = t.album_id
 			 WHERE ${whereSql}
 			 ORDER BY le.played_at DESC, le.id DESC
-			 LIMIT 30`
+			 LIMIT ?`
 		)
-		.all(...baseParams) as Array<{
+		.all(...baseParams, rawRecentLimit) as Array<{
 		eventId: number;
 		trackId: number;
 		albumId: number;
@@ -3704,6 +3716,19 @@ export function getUserListeningStats(
 		source: string;
 		playedAt: string;
 	}>;
+
+	const recentPlays: typeof rawRecentPlays = [];
+	for (const ev of rawRecentPlays) {
+		const prev = recentPlays[recentPlays.length - 1];
+		if (prev && prev.trackId === ev.trackId) {
+			prev.listenedMs += ev.listenedMs;
+			prev.countedPlay = Math.max(prev.countedPlay, ev.countedPlay);
+			prev.completed = Math.max(prev.completed, ev.completed);
+			continue;
+		}
+		recentPlays.push({ ...ev });
+		if (recentPlays.length >= recentLimit) break;
+	}
 
 	return {
 		range,

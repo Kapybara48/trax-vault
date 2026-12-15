@@ -102,6 +102,7 @@ export interface Album {
 	censored_count?: number;
 	missing_lyrics_count?: number;
 	missing_tracks_count?: number;
+	needs_attention_count?: number;
 	checked_count?: number;
 	matched_tracks_count?: number;
 	parsed_fixer_rules?: FixerRules;

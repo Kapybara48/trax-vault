@@ -31,10 +31,14 @@
 		Grid,
 		ListMusic,
 		Filter,
-		Trash2
+		Trash2,
+		Upload,
+		Download
 	} from '@lucide/svelte';
 	import CustomCheckbox from '$lib/components/CustomCheckbox.svelte';
 	import MergeAlbumsModal from '$lib/components/MergeAlbumsModal.svelte';
+	import YtDlpModal from '$lib/components/YtDlpModal.svelte';
+	import QuickUploadModal from '$lib/components/QuickUploadModal.svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { player } from '$lib/services/player.svelte.js';
 	import { confirmAction, alertAction } from '$lib/services/dialog.svelte.js';
@@ -46,7 +50,8 @@
 	let selectedCensorship = $state(data.activeCensorship || 'all');
 	let selectedLyrics = $state(data.activeLyrics || 'all');
 	let currentView = $state<'albums' | 'tracks'>(data.activeView || 'albums');
-	let showFilters = $state(false);
+	let showYtDlpModal = $state(false);
+	let showUploadModal = $state(false);
 
 	let selectedAlbumIds = $state<number[]>([]);
 	let isBatchDeleting = $state(false);
@@ -76,7 +81,19 @@
 		// Put mobile users on the player page by default
 		if (typeof window !== 'undefined' && window.innerWidth < 768) {
 			goto('/player', { replaceState: true });
+			return;
 		}
+		// Restore persisted Vault filters when returning from an album
+		try {
+			if (typeof window !== 'undefined' && !window.location.search) {
+				const saved = sessionStorage.getItem('traxvault_vault_filters');
+				if (saved && saved.length > 0) {
+					goto(`/?${saved}`, { replaceState: true });
+				}
+			} else if (typeof window !== 'undefined' && window.location.search) {
+				sessionStorage.setItem('traxvault_vault_filters', window.location.search.replace(/^\?/, ''));
+			}
+		} catch {}
 	});
 
 	function toggleAlbumSelect(id: number) {
@@ -173,7 +190,13 @@
 		if (v && v !== 'albums') params.set('view', v);
 		else params.delete('view');
 
-		goto(`/?${params.toString()}`);
+		const qs = params.toString();
+		try {
+			if (qs) sessionStorage.setItem('traxvault_vault_filters', qs);
+			else sessionStorage.removeItem('traxvault_vault_filters');
+		} catch {}
+
+		goto(qs ? `/?${qs}` : '/');
 	}
 
 	function handleSearchSubmit(e: Event) {
@@ -185,16 +208,14 @@
 		applyFilters({ filter: filterVal });
 	}
 
-	function quickSearch(tag: string) {
-		searchQuery = tag;
-		applyFilters({ q: tag });
-	}
-
 	function resetAll() {
 		searchQuery = '';
 		selectedFormat = 'all';
 		selectedCensorship = 'all';
 		selectedLyrics = 'all';
+		try {
+			sessionStorage.removeItem('traxvault_vault_filters');
+		} catch {}
 		goto('/');
 	}
 
@@ -243,108 +264,11 @@
 	}
 </script>
 
-<div class="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-	<!-- Top Stats Banner -->
-	<section class="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-		<!-- Health Score Card -->
-		<div class="relative overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4 shadow-sm backdrop-blur">
-			<div class="flex items-center justify-between">
-				<span class="text-xs font-semibold text-neutral-400">Vault Health</span>
-				<Sparkles class="h-4 w-4 text-emerald-400" />
-			</div>
-			<div class="mt-2 text-2xl font-black {data.stats.health_score >= 80 ? 'text-emerald-400' : data.stats.health_score >= 50 ? 'text-amber-400' : 'text-rose-400'}">
-				{data.stats.health_score}%
-			</div>
-			<div class="mt-2 h-1 w-full overflow-hidden rounded-full bg-neutral-800">
-				<div
-					class="h-full rounded-full transition-all duration-500 {data.stats.health_score >= 80 ? 'bg-emerald-500' : data.stats.health_score >= 50 ? 'bg-amber-500' : 'bg-rose-500'}"
-					style="width: {data.stats.health_score}%"
-				></div>
-			</div>
-			<p class="mt-2 text-[11px] text-neutral-400">
-				<strong class="text-white font-bold">{data.stats.total_tracks}</strong> total songs
-			</p>
-		</div>
-
-		<!-- Audio Formats Card -->
-		<div
-			class="relative overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4 shadow-sm backdrop-blur cursor-pointer hover:border-neutral-700 transition"
-			onclick={() => quickSearch('!flac')}
-			role="button"
-			tabindex="0"
-			onkeydown={(e) => { if (e.key === 'Enter') quickSearch('!flac'); }}
-		>
-			<div class="flex items-center justify-between">
-				<span class="text-xs font-semibold text-neutral-400">Formats</span>
-				<Disc3 class="h-4 w-4 text-teal-400" />
-			</div>
-			<div class="mt-2 text-2xl font-black text-white">
-				{data.stats.flac_count} <span class="text-xs font-normal text-emerald-400">FLAC</span>
-			</div>
-			<p class="mt-2 text-[11px] text-neutral-400">
-				<span class="text-amber-400 font-semibold">{data.stats.mp3_count + data.stats.other_format_count}</span> lossy (!flac)
-			</p>
-		</div>
-
-		<!-- Censored Tracker Card -->
-		<a
-			href="/issues?type=censored"
-			class="group relative overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4 shadow-sm backdrop-blur transition hover:border-neutral-700"
-		>
-			<div class="flex items-center justify-between">
-				<span class="text-xs font-semibold text-neutral-400">Censored</span>
-				<ShieldAlert class="h-4 w-4 text-rose-400 group-hover:scale-110 transition" />
-			</div>
-			<div class="mt-2 text-2xl font-black {data.stats.censored_count > 0 ? 'text-rose-400' : 'text-neutral-300'}">
-				{data.stats.censored_count}
-			</div>
-			<p class="mt-2 text-[11px] text-neutral-500 flex items-center justify-between">
-				<span>Radio edits</span>
-				<ArrowRight class="h-3 w-3 text-neutral-500 group-hover:text-emerald-400 transition" />
-			</p>
-		</a>
-
-		<!-- Lyrics Coverage Card -->
-		<a
-			href="/issues?type=missing_lyrics"
-			class="group relative overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4 shadow-sm backdrop-blur transition hover:border-neutral-700"
-		>
-			<div class="flex items-center justify-between">
-				<span class="text-xs font-semibold text-neutral-400">Missing Lyrics</span>
-				<FileText class="h-4 w-4 text-emerald-400 group-hover:scale-110 transition" />
-			</div>
-			<div class="mt-2 text-2xl font-black {data.stats.missing_lyrics_count > 0 ? 'text-amber-400' : 'text-emerald-400'}">
-				{data.stats.missing_lyrics_count}
-			</div>
-			<p class="mt-2 text-[11px] text-neutral-500">
-				{data.stats.synced_lyrics_count} synced .lrc
-			</p>
-		</a>
-
-		<!-- Bad Quality Card -->
-		<a
-			href="/issues?type=bad_quality"
-			class="group relative overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4 shadow-sm backdrop-blur transition hover:border-neutral-700"
-		>
-			<div class="flex items-center justify-between">
-				<span class="text-xs font-semibold text-neutral-400">Low Quality</span>
-				<TriangleAlert class="h-4 w-4 text-rose-400 group-hover:scale-110 transition" />
-			</div>
-			<div class="mt-2 text-2xl font-black {data.stats.bad_quality_count > 0 ? 'text-rose-400' : 'text-emerald-400'}">
-				{data.stats.bad_quality_count}
-			</div>
-			<p class="mt-2 text-[11px] text-neutral-500 flex items-center justify-between">
-				<span>Needs upgrade</span>
-				<ArrowRight class="h-3 w-3 text-neutral-500 group-hover:text-emerald-400 transition" />
-			</p>
-		</a>
-	</section>
-
-	<!-- Search & Filters Section -->
-	<section class="mb-6 space-y-3 rounded-2xl border border-neutral-800 bg-neutral-900/40 p-3.5 sm:p-4 shadow-md">
-		<!-- Search Form, Filter Toggle & View Switcher -->
-		<div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-			<!-- Query Input -->
+<div class="mx-auto max-w-7xl px-4 py-5 sm:px-6">
+	<!-- Search, Actions & Always-Visible Unified Filters -->
+	<section class="mb-5 space-y-3 rounded-2xl border border-neutral-800 bg-neutral-900/40 p-3.5 sm:p-4 shadow-md">
+		<!-- Top Row: Search + View Switcher + Add Album / yt-dlp -->
+		<div class="flex flex-col md:flex-row items-stretch md:items-center gap-2.5">
 			<form onsubmit={handleSearchSubmit} class="relative flex-1">
 				<Search class="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-500" />
 				<input
@@ -358,42 +282,27 @@
 						<button
 							type="button"
 							onclick={() => { searchQuery = ''; applyFilters({ q: '' }); }}
-							class="rounded-lg p-1 text-neutral-500 hover:text-white"
+							class="rounded-lg p-1 text-neutral-500 hover:text-white cursor-pointer"
 						>
 							<RotateCcw class="h-3 w-3" />
 						</button>
 					{/if}
 					<button
 						type="submit"
-						class="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-500 transition"
+						class="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-500 transition cursor-pointer"
 					>
 						Search
 					</button>
 				</div>
 			</form>
 
-			<div class="flex items-center gap-2">
-				<!-- Filters Expand Button -->
-				<button
-					type="button"
-					onclick={() => (showFilters = !showFilters)}
-					class="flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition {showFilters || activeFilterCount > 0 ? 'bg-emerald-950/70 border-emerald-500/80 text-emerald-300' : 'bg-neutral-950 border-neutral-700 text-neutral-300 hover:border-neutral-600'}"
-				>
-					<SlidersHorizontal class="h-3.5 w-3.5" />
-					<span>Filters</span>
-					{#if activeFilterCount > 0}
-						<span class="rounded-full bg-emerald-500 px-1.5 py-0.2 text-[10px] font-bold text-black">
-							{activeFilterCount}
-						</span>
-					{/if}
-				</button>
-
+			<div class="flex flex-wrap items-center gap-2">
 				<!-- View Mode Toggle: Albums vs Song Files -->
 				<div class="flex items-center rounded-xl border border-neutral-800 bg-neutral-950 p-0.5">
 					<button
 						type="button"
 						onclick={() => applyFilters({ view: 'albums' })}
-						class="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition {currentView === 'albums' ? 'bg-emerald-600 text-white' : 'text-neutral-400 hover:text-white'}"
+						class="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer {currentView === 'albums' ? 'bg-emerald-600 text-white' : 'text-neutral-400 hover:text-white'}"
 					>
 						<Grid class="h-3.5 w-3.5" />
 						<span>Albums ({data.albums.length})</span>
@@ -401,78 +310,49 @@
 					<button
 						type="button"
 						onclick={() => applyFilters({ view: 'tracks' })}
-						class="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition {currentView === 'tracks' ? 'bg-emerald-600 text-white' : 'text-neutral-400 hover:text-white'}"
+						class="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer {currentView === 'tracks' ? 'bg-emerald-600 text-white' : 'text-neutral-400 hover:text-white'}"
 					>
 						<ListMusic class="h-3.5 w-3.5" />
 						<span>Songs ({data.totalMatchingTracks})</span>
 					</button>
 				</div>
+
+				<button
+					type="button"
+					onclick={() => (showUploadModal = true)}
+					class="flex items-center gap-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition cursor-pointer shrink-0"
+					title="Upload songs directly to music library"
+				>
+					<Upload class="h-3.5 w-3.5 text-emerald-400" />
+					<span>Upload</span>
+				</button>
+
+				<button
+					type="button"
+					onclick={() => (showYtDlpModal = true)}
+					class="flex items-center gap-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition cursor-pointer shrink-0"
+					title="Download FLAC music with yt-dlp"
+				>
+					<Download class="h-3.5 w-3.5" />
+					<span>yt-dlp</span>
+				</button>
+
+				<a
+					href="/add"
+					class="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-md shadow-emerald-600/20 transition hover:bg-emerald-500 active:scale-95 shrink-0"
+				>
+					<Plus class="h-4 w-4" />
+					<span>Add Album</span>
+				</a>
 			</div>
 		</div>
 
-		<!-- Expandable Dropdowns -->
-		{#if showFilters || activeFilterCount > 0}
-			<div class="flex flex-wrap items-center gap-2 pt-2 border-t border-neutral-800/60 text-xs">
-				<select
-					value={selectedFormat}
-					onchange={(e) => applyFilters({ format: e.currentTarget.value })}
-					class="rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1 text-xs text-neutral-200 focus:outline-none focus:border-emerald-500 {selectedFormat !== 'all' && selectedFormat !== '' ? 'border-emerald-500 text-emerald-300' : ''}"
-				>
-					<option value="all">All Formats</option>
-					<option value="!FLAC">!FLAC (Non-FLAC)</option>
-					<option value="FLAC">FLAC</option>
-					<option value="MP3">MP3</option>
-					<option value="MP3_320">MP3 320k</option>
-					<option value="MP3_V0">MP3 V0</option>
-					<option value="MP3_128">MP3 128k</option>
-					<option value="AAC_256">AAC</option>
-					<option value="WAV">WAV</option>
-				</select>
-
-				<select
-					value={selectedCensorship}
-					onchange={(e) => applyFilters({ censor: e.currentTarget.value })}
-					class="rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1 text-xs text-neutral-200 focus:outline-none focus:border-emerald-500 {selectedCensorship !== 'all' && selectedCensorship !== '' ? 'border-emerald-500 text-emerald-300' : ''}"
-				>
-					<option value="all">All Censorship</option>
-					<option value="censored">Censored</option>
-					<option value="explicit">Explicit</option>
-					<option value="clean_original">Clean</option>
-					<option value="!censored">!Censored</option>
-				</select>
-
-				<select
-					value={selectedLyrics}
-					onchange={(e) => applyFilters({ lyrics: e.currentTarget.value })}
-					class="rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1 text-xs text-neutral-200 focus:outline-none focus:border-emerald-500 {selectedLyrics !== 'all' && selectedLyrics !== '' ? 'border-emerald-500 text-emerald-300' : ''}"
-				>
-					<option value="all">All Lyrics</option>
-					<option value="missing">No Lyrics</option>
-					<option value="censored_lrc">Censored LRC</option>
-					<option value="unsynced_lrc">Unsynced LRC</option>
-					<option value="synced_lrc">Synced LRC</option>
-					<option value="plain_txt">Plain TXT</option>
-					<option value="!missing">Has Lyrics</option>
-				</select>
-
-				{#if activeFilterCount > 0 || searchQuery || data.activeFilter !== 'all'}
-					<button
-						type="button"
-						onclick={resetAll}
-						class="text-neutral-400 hover:text-rose-400 text-xs underline ml-auto"
-					>
-						Reset all
-					</button>
-				{/if}
-			</div>
-		{/if}
-
-		<!-- Simplified Essential Category Pills -->
-		<div class="flex flex-wrap items-center gap-1.5 pt-1">
+		<!-- Unified Always-Visible Filters Row -->
+		<div class="flex flex-wrap items-center gap-2 pt-2.5 border-t border-neutral-800/60 text-xs">
 			<button
 				type="button"
 				onclick={() => setFilterPill('all')}
-				class="rounded-lg px-2.5 py-1 text-xs font-semibold transition {data.activeFilter === 'all' ? 'bg-emerald-600 text-white' : 'bg-neutral-900 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200'}"
+				class="rounded-lg px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer {data.activeFilter === 'all' ? 'bg-emerald-600 text-white' : 'bg-neutral-950 border border-neutral-800 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200'}"
 			>
 				All Albums
 			</button>
@@ -480,28 +360,65 @@
 			<button
 				type="button"
 				onclick={() => setFilterPill('needs_attention')}
-				class="flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition {data.activeFilter === 'needs_attention' ? 'bg-amber-600 text-white' : 'bg-neutral-900 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200'}"
+				class="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer {data.activeFilter === 'needs_attention' ? 'bg-amber-600 text-white' : 'bg-neutral-950 border border-neutral-800 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200'}"
 			>
 				<TriangleAlert class="h-3 w-3" />
 				Needs Fix ({data.stats.total_needs_attention})
 			</button>
 
-			<button
-				type="button"
-				onclick={() => setFilterPill('unverified')}
-				class="flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition {data.activeFilter === 'unverified' ? 'bg-amber-700 text-white' : 'bg-neutral-900 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200'}"
-			>
-				<span>Unverified</span>
-			</button>
+			<div class="h-4 w-px bg-neutral-800 mx-0.5 hidden sm:block"></div>
 
-			<button
-				type="button"
-				onclick={() => setFilterPill('verified')}
-				class="flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition {data.activeFilter === 'verified' ? 'bg-emerald-700 text-white' : 'bg-neutral-900 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200'}"
+			<select
+				value={selectedFormat}
+				onchange={(e) => applyFilters({ format: e.currentTarget.value })}
+				class="rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-neutral-200 focus:outline-none focus:border-emerald-500 {selectedFormat !== 'all' && selectedFormat !== '' ? 'border-emerald-500 text-emerald-300' : ''}"
 			>
-				<CheckCircle2 class="h-3 w-3 text-emerald-300" />
-				<span>100% Verified</span>
-			</button>
+				<option value="all">All Formats</option>
+				<option value="!FLAC">!FLAC (Non-FLAC)</option>
+				<option value="FLAC">FLAC</option>
+				<option value="MP3">MP3</option>
+				<option value="MP3_320">MP3 320k</option>
+				<option value="MP3_V0">MP3 V0</option>
+				<option value="MP3_128">MP3 128k</option>
+				<option value="AAC_256">AAC</option>
+				<option value="WAV">WAV</option>
+			</select>
+
+			<select
+				value={selectedCensorship}
+				onchange={(e) => applyFilters({ censor: e.currentTarget.value })}
+				class="rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-neutral-200 focus:outline-none focus:border-emerald-500 {selectedCensorship !== 'all' && selectedCensorship !== '' ? 'border-emerald-500 text-emerald-300' : ''}"
+			>
+				<option value="all">All Censorship</option>
+				<option value="censored">Censored</option>
+				<option value="explicit">Explicit</option>
+				<option value="clean_original">Clean</option>
+				<option value="!censored">!Censored</option>
+			</select>
+
+			<select
+				value={selectedLyrics}
+				onchange={(e) => applyFilters({ lyrics: e.currentTarget.value })}
+				class="rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-neutral-200 focus:outline-none focus:border-emerald-500 {selectedLyrics !== 'all' && selectedLyrics !== '' ? 'border-emerald-500 text-emerald-300' : ''}"
+			>
+				<option value="all">All Lyrics</option>
+				<option value="missing">No Lyrics</option>
+				<option value="censored_lrc">Censored LRC</option>
+				<option value="unsynced_lrc">Unsynced LRC</option>
+				<option value="synced_lrc">Synced LRC</option>
+				<option value="plain_txt">Plain TXT</option>
+				<option value="!missing">Has Lyrics</option>
+			</select>
+
+			{#if activeFilterCount > 0 || searchQuery || data.activeFilter !== 'all'}
+				<button
+					type="button"
+					onclick={resetAll}
+					class="text-neutral-400 hover:text-rose-400 text-xs underline ml-auto cursor-pointer"
+				>
+					Reset
+				</button>
+			{/if}
 		</div>
 	</section>
 
@@ -727,7 +644,7 @@
 									{:else if track.censorship === 'instrumental'}
 										<span>Inst.</span>
 									{:else}
-										<span class="text-neutral-400">Unverified</span>
+										<span class="text-neutral-400">Unknown</span>
 									{/if}
 								</span>
 
@@ -880,4 +797,7 @@
 			await invalidateAll();
 		}}
 	/>
+
+	<YtDlpModal bind:open={showYtDlpModal} />
+	<QuickUploadModal bind:open={showUploadModal} />
 </div>

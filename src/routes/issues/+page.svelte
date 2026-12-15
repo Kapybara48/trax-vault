@@ -347,29 +347,21 @@
 
 <div class="mx-auto max-w-7xl px-4 py-6 sm:px-6">
 	<!-- Page Header -->
-	<div class="mb-5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-		<div>
-			<div class="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-emerald-400">
-				<TriangleAlert class="h-4 w-4 text-emerald-400" />
-				Trax Vault Fixer
-			</div>
-			<h1 class="mt-1 text-2xl sm:text-3xl font-black text-white">
-				Track Fixer
-			</h1>
-			<p class="mt-1 text-xs text-neutral-400">
-				Audit and repair audio fidelity, sync companion lyrics, and resolve library quality issues.
-			</p>
+	<div class="mb-4 flex items-center justify-between gap-3">
+		<div class="flex items-center gap-2.5">
+			<TriangleAlert class="h-5 w-5 text-emerald-400" />
+			<h1 class="text-xl sm:text-2xl font-black text-white">Track Fixer</h1>
 		</div>
 
 		<button
 			type="button"
 			onclick={() => (showRulesStudio = !showRulesStudio)}
-			class="self-start md:self-auto flex items-center gap-2 rounded-xl border {showRulesStudio
+			class="flex items-center gap-2 rounded-xl border {showRulesStudio
 				? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
-				: 'border-neutral-800 bg-neutral-900/80 text-neutral-300 hover:text-white hover:bg-neutral-800/90'} px-4 py-2 text-xs font-bold transition shadow-sm cursor-pointer"
+				: 'border-neutral-800 bg-neutral-900/80 text-neutral-300 hover:text-white hover:bg-neutral-800/90'} px-3.5 py-2 text-xs font-bold transition shadow-sm cursor-pointer"
 		>
 			<Sliders class="h-3.5 w-3.5 text-emerald-400" />
-			<span>{showRulesStudio ? 'Close Fixer Rules Studio' : 'Configure Global Fixer Rules'}</span>
+			<span>{showRulesStudio ? 'Close Rules' : 'Fixer Rules'}</span>
 			{#if showRulesStudio}
 				<ChevronUp class="h-3.5 w-3.5 text-emerald-400" />
 			{:else}
@@ -378,160 +370,36 @@
 		</button>
 	</div>
 
-	<!-- Global Rules & Standards Banner + Interactive Control Studio -->
-	<div class="mb-6 rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4 sm:p-5 backdrop-blur-md shadow-xl">
-		<div class="flex flex-wrap items-center justify-between gap-3 mb-3.5">
-			<div class="flex items-center gap-2.5">
-				<div class="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-					<ShieldCheck class="h-4 w-4" />
-				</div>
-				<div>
-					<h2 class="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
-						Vault Global Quality Standards
-						<span class="rounded bg-emerald-950/80 border border-emerald-500/40 px-1.5 py-0.5 text-[10px] font-mono text-emerald-300 font-bold">
-							Global Rules
-						</span>
-					</h2>
-					<p class="text-[11px] text-neutral-400 mt-0.5">
-						You have full control over what counts as <strong class="text-rose-300">Bad (Flagged)</strong> vs <strong class="text-emerald-300">Still Good (Healthy)</strong> across your entire library.
-					</p>
-				</div>
-			</div>
-
-			<button
-				type="button"
-				onclick={() => (showRulesStudio = !showRulesStudio)}
-				class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer flex items-center gap-1.5 {showRulesStudio
-					? 'bg-neutral-800 border-neutral-700 text-neutral-200 hover:bg-neutral-700'
-					: 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'}"
-			>
-				<Sliders class="h-3.5 w-3.5 text-emerald-400" />
-				<span>{showRulesStudio ? 'Hide Controls' : 'Customize What Counts as Bad vs. Good'}</span>
-			</button>
-		</div>
-
-		<!-- 4 Pillars Live Summary Grid -->
-		<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-			<!-- 1. Audio Fidelity -->
-			<div class="rounded-xl border border-neutral-800/80 bg-neutral-950/50 p-3 flex flex-col justify-between">
-				<div>
-					<div class="flex items-center justify-between text-xs font-bold text-white mb-1.5">
-						<span class="flex items-center gap-1.5">
-							<Disc3 class="h-3.5 w-3.5 text-emerald-400" />
-							Audio Fidelity
-						</span>
-						<span class="text-[9px] font-mono font-bold text-emerald-400 bg-emerald-950/60 px-1.5 py-0.2 rounded border border-emerald-500/30">
-							{rules.flag_lossy ? 'Lossless Only' : rules.min_bitrate_kbps > 0 ? `≥ ${rules.min_bitrate_kbps} kbps` : 'Custom'}
-						</span>
-					</div>
-					<p class="text-[11px] text-neutral-400 leading-relaxed">
-						{#if rules.flag_lossy}
-							Only FLAC, ALAC, WAV, AIFF lossless files count as good.
-						{:else if rules.flag_mp3}
-							Lossless & AAC/OGG allowed; all MP3 files flagged as bad.
-						{:else}
-							Lossless & high-bitrate formats accepted as good.
-						{/if}
-					</p>
-				</div>
-				<div class="mt-2.5 pt-2 border-t border-neutral-800/60 text-[10px] text-neutral-400 flex items-center gap-1.5">
-					<span class="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0"></span>
-					<span class="truncate">
-						Flags: {[
-							rules.flag_bad_quality && 'Bad',
-							rules.flag_needs_upgrade && 'Needs Upgrade',
-							rules.flag_acceptable_quality && 'Acceptable',
-							rules.flag_good_quality && 'Good',
-							rules.flag_lossy && 'All Lossy',
-							!rules.flag_lossy && rules.flag_mp3 && 'All MP3',
-							rules.min_bitrate_kbps > 0 && `<${rules.min_bitrate_kbps}k`
-						].filter(Boolean).join(', ') || 'None'}
-					</span>
-				</div>
-			</div>
-
-			<!-- 2. Synced Lyrics -->
-			<div class="rounded-xl border border-neutral-800/80 bg-neutral-950/50 p-3 flex flex-col justify-between">
-				<div>
-					<div class="flex items-center justify-between text-xs font-bold text-white mb-1.5">
-						<span class="flex items-center gap-1.5">
-							<FileText class="h-3.5 w-3.5 text-emerald-400" />
-							Lyrics & Karaoke
-						</span>
-						<span class="text-[9px] font-mono font-bold text-emerald-400 bg-emerald-950/60 px-1.5 py-0.2 rounded border border-emerald-500/30">
-							{rules.flag_plain_lyrics ? 'Synced LRC Only' : 'LRC & Text'}
-						</span>
-					</div>
-					<p class="text-[11px] text-neutral-400 leading-relaxed">
-						Synced LRC & ♪ Instrumental are always good. {!rules.flag_plain_lyrics ? 'Plain .txt lyrics are also accepted.' : 'Plain .txt lyrics are flagged.'}
-					</p>
-				</div>
-				<div class="mt-2.5 pt-2 border-t border-neutral-800/60 text-[10px] text-neutral-400 flex items-center gap-1.5">
-					<span class="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"></span>
-					<span class="truncate">
-						Flags: {[
-							rules.flag_missing_lyrics && 'Missing',
-							rules.flag_unsynced_lyrics && 'Unsynced LRC',
-							rules.flag_censored_lyrics && 'Censored LRC',
-							rules.flag_plain_lyrics && 'Plain .txt'
-						].filter(Boolean).join(', ') || 'None'}
-					</span>
-				</div>
-			</div>
-
-			<!-- 3. Explicit / Censorship -->
-			<div class="rounded-xl border border-neutral-800/80 bg-neutral-950/50 p-3 flex flex-col justify-between">
-				<div>
-					<div class="flex items-center justify-between text-xs font-bold text-white mb-1.5">
-						<span class="flex items-center gap-1.5">
-							<ShieldAlert class="h-3.5 w-3.5 text-emerald-400" />
-							Authenticity
-						</span>
-						<span class="text-[9px] font-mono font-bold text-emerald-400 bg-emerald-950/60 px-1.5 py-0.2 rounded border border-emerald-500/30">
-							{rules.flag_clean ? 'Strict Explicit' : 'Uncensored'}
-						</span>
-					</div>
-					<p class="text-[11px] text-neutral-400 leading-relaxed">
-						Explicit & Instrumental tracks are good. {!rules.flag_clean ? 'Clean original tracks are also good.' : 'Clean tracks are flagged.'}
-					</p>
-				</div>
-				<div class="mt-2.5 pt-2 border-t border-neutral-800/60 text-[10px] text-neutral-400 flex items-center gap-1.5">
-					<span class="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0"></span>
-					<span class="truncate">
-						Flags: {[
-							rules.flag_censored && 'Censored Radio Edits',
-							rules.flag_clean && 'Clean Original',
-							rules.flag_unknown_censorship && 'Unverified'
-						].filter(Boolean).join(', ') || 'None'}
-					</span>
-				</div>
-			</div>
-
-			<!-- 4. Completeness & Verification -->
-			<div class="rounded-xl border border-neutral-800/80 bg-neutral-950/50 p-3 flex flex-col justify-between">
-				<div>
-					<div class="flex items-center justify-between text-xs font-bold text-white mb-1.5">
-						<span class="flex items-center gap-1.5">
-							<CheckCircle2 class="h-3.5 w-3.5 text-emerald-400" />
-							Verification
-						</span>
-						<span class="text-[9px] font-mono font-bold text-emerald-400 bg-emerald-950/60 px-1.5 py-0.2 rounded border border-emerald-500/30">
-							{rules.ignore_manually_checked ? 'Manual ✓ Overrides' : 'Strict Rules'}
-						</span>
-					</div>
-					<p class="text-[11px] text-neutral-400 leading-relaxed">
-						{rules.ignore_manually_checked
-							? 'Manually checked (✓) tracks automatically count as Good.'
-							: 'All tracks must pass active rules even if manually checked.'}
-					</p>
-				</div>
-				<div class="mt-2.5 pt-2 border-t border-neutral-800/60 text-[10px] text-neutral-400 flex items-center gap-1.5">
-					<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
-					<span class="truncate">
-						Missing album tracks: {rules.flag_missing_tracks ? 'Flagged as Bad' : 'Ignored'}
-					</span>
-				</div>
-			</div>
+	<!-- Compact Vault Quality Standards Bar + Interactive Control Studio -->
+	<div class="mb-5 rounded-2xl border border-neutral-800 bg-neutral-900/60 p-3.5 backdrop-blur-md">
+		<div class="flex flex-wrap items-center gap-2 text-[11px]">
+			<span class="inline-flex items-center gap-1.5 font-bold text-neutral-300 mr-1">
+				<ShieldCheck class="h-3.5 w-3.5 text-emerald-400" />
+				Standards:
+			</span>
+			<span class="inline-flex items-center gap-1 rounded-lg border border-neutral-800 bg-neutral-950/70 px-2.5 py-1 text-neutral-300">
+				<Disc3 class="h-3 w-3 text-emerald-400" />
+				<strong class="text-emerald-300">
+					{rules.flag_lossy ? 'Lossless Only' : rules.min_bitrate_kbps > 0 ? `≥ ${rules.min_bitrate_kbps}k` : minQualityTier}
+				</strong>
+			</span>
+			<span class="inline-flex items-center gap-1 rounded-lg border border-neutral-800 bg-neutral-950/70 px-2.5 py-1 text-neutral-300">
+				<FileText class="h-3 w-3 text-emerald-400" />
+				<strong class="text-emerald-300">
+					{minLyricsTier === 'ignore' ? 'Lyrics Ignored' : minLyricsTier === 'synced_only' ? 'Synced .lrc' : minLyricsTier === 'synced_or_plain' ? 'LRC / .txt' : 'Any Lyrics'}
+				</strong>
+			</span>
+			<span class="inline-flex items-center gap-1 rounded-lg border border-neutral-800 bg-neutral-950/70 px-2.5 py-1 text-neutral-300">
+				<ShieldAlert class="h-3 w-3 text-emerald-400" />
+				<strong class="text-emerald-300">
+					{rules.flag_clean ? 'Strict Explicit' : rules.flag_censored ? 'No Censored' : 'Any'}
+				</strong>
+			</span>
+			{#if rules.flag_missing_tracks}
+				<span class="inline-flex items-center gap-1 rounded-lg border border-neutral-800 bg-neutral-950/70 px-2.5 py-1 text-neutral-300">
+					Missing Tracks Flagged
+				</span>
+			{/if}
 		</div>
 
 		<!-- Interactive Global Fixer Rules Control Studio -->
@@ -781,24 +649,10 @@
 							</div>
 
 							<div class="flex items-center justify-between p-2.5 rounded-lg bg-neutral-900/60 border border-neutral-800/80">
-								<div>
-									<div class="text-xs font-semibold text-white">Flag Clean Originals</div>
-									<div class="text-[10px] text-neutral-400">Flag songs originally recorded without profanity</div>
-								</div>
+								<span class="text-xs font-semibold text-white">Flag Clean Originals</span>
 								<label class="inline-flex items-center cursor-pointer shrink-0">
 									<input type="checkbox" bind:checked={rules.flag_clean} class="sr-only peer" />
 									<div class="w-10 h-5 bg-neutral-800 rounded-full peer peer-checked:bg-rose-600 relative after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:bg-white after:rounded-full after:transition-all peer-checked:after:translate-x-5"></div>
-								</label>
-							</div>
-
-							<div class="flex items-center justify-between p-2.5 rounded-lg bg-neutral-900/60 border border-neutral-800/80">
-								<div>
-									<div class="text-xs font-semibold text-emerald-300">Trust Manually Checked (✓) Tracks</div>
-									<div class="text-[10px] text-neutral-400">Hide songs you manually marked verified from Fixer</div>
-								</div>
-								<label class="inline-flex items-center cursor-pointer shrink-0">
-									<input type="checkbox" bind:checked={rules.ignore_manually_checked} class="sr-only peer" />
-									<div class="w-10 h-5 bg-neutral-800 rounded-full peer peer-checked:bg-emerald-500 relative after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:bg-white after:rounded-full after:transition-all peer-checked:after:translate-x-5"></div>
 								</label>
 							</div>
 						</div>
@@ -908,16 +762,6 @@
 				Missing Songs ({data.stats.missing_tracks_count})
 			</button>
 		{/if}
-
-		<button
-			type="button"
-			onclick={() => setIssueType('unverified')}
-			class="flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition {data.activeType === 'unverified' ? 'bg-amber-700 text-white shadow-sm shadow-amber-700/30' : 'bg-neutral-900 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200'}"
-			title="Show songs not yet manually checked"
-		>
-			<TriangleAlert class="h-3.5 w-3.5 text-amber-400" />
-			Unverified ({data.stats.total_tracks - (data.stats.checked_tracks_count || 0)})
-		</button>
 	</div>
 
 	<!-- Local Multi-Criteria Filter & Search Toolbar -->
@@ -936,15 +780,6 @@
 
 			<!-- Filter Selects -->
 			<div class="flex flex-wrap items-center gap-2">
-				<!-- Verification Filter -->
-				<select
-					bind:value={localChecked}
-					class="rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs text-neutral-200 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-				>
-					<option value="all">All Verification</option>
-					<option value="0">Unverified Only</option>
-					<option value="1">Checked Only</option>
-				</select>
 				<!-- Censorship Filter -->
 				<select
 					bind:value={localCensorship}
@@ -1025,21 +860,10 @@
 		<div class="overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900/30">
 			<div class="divide-y divide-neutral-800/60">
 				{#each filteredTracks as track (track.id)}
-					<div class="group flex flex-col gap-2.5 p-3.5 transition hover:bg-neutral-900/50 {track.needs_attention ? 'border-l-4 border-l-amber-500/80 bg-amber-500/[0.02]' : track.manually_checked === 1 ? 'border-l-4 border-l-emerald-500/60 bg-emerald-500/[0.02]' : ''}">
+					<div class="group flex flex-col gap-2.5 p-3.5 transition hover:bg-neutral-900/50 {track.needs_attention ? 'border-l-4 border-l-amber-500/80 bg-amber-500/[0.02]' : ''}">
 						<!-- Line 1: Track & Album Info + Bitrate + Album Link -->
 						<div class="flex items-center justify-between gap-3 min-w-0">
 							<div class="flex items-center gap-3 min-w-0 flex-1">
-								<!-- Manual Checkbox -->
-								<div
-									class="flex items-center shrink-0"
-									title={track.manually_checked === 1 ? 'Marked as manually checked & verified (Click to uncheck)' : 'Click to mark as manually checked'}
-								>
-									<CustomCheckbox
-										checked={track.manually_checked === 1}
-										onchange={(checked) => quickFix(track.id, { manually_checked: checked ? 1 : 0 })}
-									/>
-								</div>
-
 								<!-- Album Cover Thumbnail -->
 								<a href="/album/{track.album_id}" class="relative h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-neutral-950 border border-neutral-800">
 									{#if track.album_cover_url}
@@ -1064,17 +888,9 @@
 										<span class="w-5 text-right font-mono text-neutral-500 text-xs shrink-0">
 											{track.track_number}
 										</span>
-										<span class="truncate font-bold text-sm {track.manually_checked === 1 ? 'text-emerald-100' : 'text-neutral-100'}" title={track.title}>
+										<span class="truncate font-bold text-sm text-neutral-100" title={track.title}>
 											{track.title}
 										</span>
-										{#if track.manually_checked === 1}
-											<span
-												class="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400 border border-emerald-500/30"
-											>
-												<CheckCircle2 class="h-3 w-3" />
-												Verified
-											</span>
-										{/if}
 									</div>
 
 									<div class="flex flex-wrap items-center gap-1.5 text-xs text-neutral-400 mt-0.5">
@@ -1170,18 +986,6 @@
 								<Mic2 class="h-3 w-3" />
 								<span>LRC</span>
 							</a>
-
-							<!-- Verify button -->
-							{#if track.manually_checked !== 1}
-								<button
-									type="button"
-									onclick={() => quickFix(track.id, { manually_checked: 1 })}
-									class="rounded-lg bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-700/80 px-2.5 py-1 text-xs font-semibold text-emerald-300 transition active:scale-95"
-									title="Mark as manually checked & verified"
-								>
-									✓ Verify
-								</button>
-							{/if}
 
 							{#if track.notes}
 								<span class="text-[11px] italic text-neutral-500 truncate max-w-xs">

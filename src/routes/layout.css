@@ -74,3 +74,30 @@ input[type='range'].slider-compact:hover::-moz-range-thumb {
 	transform: scale(1.25);
 	background: #34d399;
 }
+
+/* Custom dark obsidian styling for native <select> and <option> controls */
+select {
+	-webkit-appearance: none;
+	-moz-appearance: none;
+	appearance: none;
+	background-color: #111111;
+	color: #f5f5f5;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a3a3a3' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+	background-repeat: no-repeat;
+	background-position: right 0.65rem center;
+	background-size: 0.75rem;
+	padding-right: 1.9rem !important;
+	color-scheme: dark;
+	cursor: pointer;
+}
+
+select:focus {
+	outline: none;
+	border-color: rgba(16, 185, 129, 0.7);
+}
+
+select option,
+select optgroup {
+	background-color: #141414;
+	color: #f5f5f5;
+}

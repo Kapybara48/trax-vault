@@ -21,12 +21,7 @@
 		onAlbumDeleted
 	}: Props = $props();
 
-	const hasIssues = $derived(
-		(album.bad_quality_count || 0) > 0 ||
-		(album.censored_count || 0) > 0 ||
-		(album.missing_lyrics_count || 0) > 0 ||
-		(album.missing_tracks_count || 0) > 0
-	);
+	const hasIssues = $derived((album.needs_attention_count || 0) > 0);
 
 	async function handleDelete(e: MouseEvent) {
 		e.preventDefault();

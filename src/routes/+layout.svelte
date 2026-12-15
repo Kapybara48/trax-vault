@@ -15,6 +15,8 @@
 	const currentPath = $derived(page.url.pathname);
 	const isAuthPage = $derived(currentPath === '/login' || currentPath === '/setup' || currentPath === '/register');
 	const isPlayerPage = $derived(currentPath.startsWith('/player'));
+	const isTaggerPage = $derived(currentPath.startsWith('/tagger'));
+	const isFullViewportPage = $derived(isPlayerPage || isTaggerPage);
 	const isLrcMakerPage = $derived(currentPath.startsWith('/lrc-maker'));
 
 	let audioElement = $state<HTMLAudioElement | null>(null);
@@ -61,7 +63,7 @@
 <svelte:head>
 	<title>Trax Vault - Music Quality & Lyrics Tracker</title>
 	<meta name="description" content="Self-hosted music quality, censorship, and lyrics tracker" />
-	{#if isPlayerPage}
+	{#if isFullViewportPage}
 		<style>
 			html,
 			body {
@@ -80,7 +82,7 @@
 <!-- Persistent Global HTML5 Audio Element -->
 <audio bind:this={audioElement} preload="metadata" class="hidden"></audio>
 
-<div class="bg-neutral-950 text-neutral-100 flex flex-col font-sans selection:bg-emerald-600 selection:text-white {isPlayerPage ? 'fixed inset-0 h-[100svh] overflow-hidden' : 'min-h-screen'}">
+<div class="bg-neutral-950 text-neutral-100 flex flex-col font-sans selection:bg-emerald-600 selection:text-white {isFullViewportPage ? 'fixed inset-0 h-[100svh] overflow-hidden' : 'min-h-screen'}">
 	{#if !isAuthPage}
 		<Navbar
 			issuesCount={data.stats?.total_needs_attention || 0}
@@ -89,7 +91,7 @@
 		/>
 	{/if}
 
-	<main class="flex-1 min-h-0 {isPlayerPage ? 'overflow-hidden flex flex-col' : player.currentTrack ? 'pb-28' : 'pb-16'}">
+	<main class="flex-1 min-h-0 {isFullViewportPage ? 'overflow-hidden flex flex-col' : player.currentTrack ? 'pb-28' : 'pb-16'}">
 		{@render children()}
 	</main>
 
@@ -98,7 +100,7 @@
 		<GlobalMiniPlayer />
 	{/if}
 
-	{#if !isAuthPage && !isPlayerPage}
+	{#if !isAuthPage && !isFullViewportPage}
 		<footer class="border-t border-neutral-900 bg-neutral-950 py-6 text-center text-xs text-neutral-500 {player.currentTrack ? 'mb-16' : ''}">
 			<div class="mx-auto max-w-7xl px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
 				<p>

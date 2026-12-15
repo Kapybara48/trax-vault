@@ -3265,47 +3265,6 @@
 						</button>
 					{/if}
 				</div>
-
-				<!-- Filter Chips -->
-				{#if libraryTab === 'albums'}
-					<div class="flex items-center gap-1.5 mt-2.5 overflow-x-auto no-scrollbar pb-1 text-xs">
-						{#each [
-							{ id: 'all', label: 'All' },
-							{ id: 'downloaded', label: 'Downloaded' },
-							{ id: 'lossless', label: 'FLAC / Hi-Res' },
-							{ id: 'verified', label: 'Verified' }
-						] as chip}
-							<button
-								type="button"
-								onclick={() => (albumFilter = chip.id as any)}
-								class="px-2.5 py-0.5 rounded-lg text-[10px] font-semibold transition cursor-pointer shrink-0 border {albumFilter === chip.id
-									? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-sm'
-									: 'bg-neutral-950/60 text-neutral-400 border-neutral-800 hover:text-white hover:bg-neutral-800'}"
-							>
-								{chip.label}
-							</button>
-						{/each}
-					</div>
-				{:else if libraryTab === 'playlists'}
-					<div class="flex items-center gap-1.5 mt-2.5 overflow-x-auto no-scrollbar pb-1 text-xs">
-						{#each [
-							{ id: 'all', label: 'All Playlists' },
-							{ id: 'downloaded', label: 'Downloaded' },
-							{ id: 'public', label: 'Public' },
-							{ id: 'private', label: 'Private' }
-						] as chip}
-							<button
-								type="button"
-								onclick={() => (playlistFilter = chip.id as any)}
-								class="px-2.5 py-0.5 rounded-lg text-[10px] font-semibold transition cursor-pointer shrink-0 border {playlistFilter === chip.id
-									? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-sm'
-									: 'bg-neutral-950/60 text-neutral-400 border-neutral-800 hover:text-white hover:bg-neutral-800'}"
-							>
-								{chip.label}
-							</button>
-						{/each}
-					</div>
-				{/if}
 			</div>
 
 			<!-- Scrollable Items List -->

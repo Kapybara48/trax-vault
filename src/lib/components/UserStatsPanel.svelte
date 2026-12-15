@@ -15,7 +15,8 @@
 		CheckCircle2,
 		SkipForward,
 		Headphones,
-		History
+		History,
+		ArrowRight
 	} from '@lucide/svelte';
 
 	interface Props {
@@ -44,12 +45,50 @@
 	];
 
 	let range = $state<RangeKey>('30d');
-	let scope = $state<'me' | 'all'>('me');
+	// Admin user target: 'me' | 'all' | 'user:<id>'
+	let targetSelection = $state<string>('me');
+	let availableUsers = $state<Array<{ id: number; username: string; role: string }>>([]);
 	let songQuery = $state('');
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let stats = $state<any>(null);
 	let searchTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function buildStatsQueryParams(extra?: Record<string, string>): URLSearchParams {
+		const params = new URLSearchParams({ range });
+		if (isAdmin) {
+			if (targetSelection === 'all') {
+				params.set('scope', 'all');
+			} else if (targetSelection.startsWith('user:')) {
+				params.set('userId', targetSelection.slice(5));
+			} else {
+				params.set('scope', 'me');
+			}
+		} else {
+			params.set('scope', 'me');
+		}
+		if (extra) {
+			for (const [k, v] of Object.entries(extra)) {
+				if (v) params.set(k, v);
+			}
+		}
+		return params;
+	}
+
+	function sectionHref(section: 'songs' | 'artists' | 'albums' | 'recent'): string {
+		const params = buildStatsQueryParams(
+			section === 'songs' && songQuery.trim() ? { q: songQuery.trim() } : undefined
+		);
+		return `/stats/${section}?${params.toString()}`;
+	}
+
+	const headerTitle = $derived.by(() => {
+		if (!isAdmin || targetSelection === 'me') return 'Your Listening Statistics';
+		if (targetSelection === 'all') return 'All Users Listening Statistics';
+		const uid = Number(targetSelection.slice(5));
+		const found = availableUsers.find((u) => u.id === uid);
+		return found ? `${found.username}'s Listening Statistics` : 'User Listening Statistics';
+	});
 
 	function formatTimeLong(ms: number): string {
 		if (!ms || ms < 1000) return '0m';
@@ -91,14 +130,17 @@
 		loading = true;
 		error = null;
 		try {
-			const params = new URLSearchParams({ range, scope });
-			if (songQuery.trim()) params.set('q', songQuery.trim());
+			const params = buildStatsQueryParams(songQuery.trim() ? { q: songQuery.trim() } : undefined);
 			const res = await fetch(`/api/stats/me?${params.toString()}`, { cache: 'no-store' });
 			if (!res.ok) {
 				const errBody = await res.json().catch(() => ({}));
 				throw new Error(errBody.error || `HTTP ${res.status}`);
 			}
-			stats = await res.json();
+			const payload = await res.json();
+			stats = payload;
+			if (Array.isArray(payload.users)) {
+				availableUsers = payload.users;
+			}
 		} catch (e: any) {
 			error = e?.message || 'Failed to load listening statistics';
 		} finally {
@@ -145,34 +187,25 @@
 			<div class="w-9 h-9 rounded-xl bg-emerald-950/80 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
 				<BarChart3 class="w-5 h-5" />
 			</div>
-			<div>
-				<h2 class="text-sm sm:text-base font-black text-white tracking-tight">
-					{scope === 'all' ? 'Server Listening Statistics' : 'Your Listening Statistics'}
-				</h2>
-				<p class="text-[11px] text-neutral-400">
-					Exact listening time, streaks, audio fidelity &amp; top tracks
-				</p>
-			</div>
+			<h2 class="text-sm sm:text-base font-black text-white tracking-tight">
+				{headerTitle}
+			</h2>
 		</div>
 
 		<div class="flex flex-wrap items-center gap-2">
 			{#if isAdmin}
-				<div class="flex items-center rounded-xl bg-neutral-950 border border-neutral-800 p-0.5 text-[11px] font-semibold">
-					<button
-						type="button"
-						onclick={() => { scope = 'me'; fetchStats(); }}
-						class="px-2.5 py-1 rounded-lg transition cursor-pointer {scope === 'me' ? 'bg-emerald-600 text-white' : 'text-neutral-400 hover:text-white'}"
-					>
-						My Stats
-					</button>
-					<button
-						type="button"
-						onclick={() => { scope = 'all'; fetchStats(); }}
-						class="px-2.5 py-1 rounded-lg transition cursor-pointer {scope === 'all' ? 'bg-emerald-600 text-white' : 'text-neutral-400 hover:text-white'}"
-					>
-						All Users
-					</button>
-				</div>
+				<select
+					bind:value={targetSelection}
+					onchange={() => fetchStats()}
+					aria-label="Select user statistics"
+					class="rounded-xl px-3 py-1.5 text-xs font-semibold"
+				>
+					<option value="me">My Stats</option>
+					<option value="all">All Users</option>
+					{#each availableUsers as u}
+						<option value="user:{u.id}">{u.username}</option>
+					{/each}
+				</select>
 			{/if}
 
 			<div class="flex items-center rounded-xl bg-neutral-950 border border-neutral-800 p-0.5 text-[11px] font-semibold">
@@ -432,8 +465,8 @@
 						{songQuery.trim() ? `No listening history found matching "${songQuery}".` : 'No song listening data yet for this timeframe.'}
 					</div>
 				{:else}
-					<div class="divide-y divide-neutral-800/60 max-h-96 overflow-y-auto pr-1">
-						{#each stats.topSongs as song, idx}
+					<div class="divide-y divide-neutral-800/60">
+						{#each stats.topSongs.slice(0, 10) as song, idx}
 							<div class="py-2 flex items-center justify-between gap-3 hover:bg-neutral-800/30 rounded-lg px-2 transition group">
 								<div class="flex items-center gap-3 min-w-0 flex-1">
 									<span class="w-5 text-right text-[11px] font-mono text-neutral-500 shrink-0">{idx + 1}</span>
@@ -470,6 +503,13 @@
 							</div>
 						{/each}
 					</div>
+					<a
+						href={sectionHref('songs')}
+						class="mt-2 w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-neutral-950/70 hover:bg-neutral-800/70 border border-neutral-800 text-xs font-semibold text-emerald-400 hover:text-emerald-300 transition"
+					>
+						<span>Show All Songs</span>
+						<ArrowRight class="w-3.5 h-3.5" />
+					</a>
 				{/if}
 			</div>
 
@@ -484,8 +524,8 @@
 					{#if stats.topArtists.length === 0}
 						<div class="py-6 text-center text-xs text-neutral-500">No artist stats yet.</div>
 					{:else}
-						<div class="space-y-1.5 max-h-72 overflow-y-auto pr-1">
-							{#each stats.topArtists as a, idx}
+						<div class="space-y-1.5">
+							{#each stats.topArtists.slice(0, 10) as a, idx}
 								<button
 									type="button"
 									onclick={() => onOpenArtistName?.(a.artist)}
@@ -509,6 +549,13 @@
 								</button>
 							{/each}
 						</div>
+						<a
+							href={sectionHref('artists')}
+							class="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-neutral-950/70 hover:bg-neutral-800/70 border border-neutral-800 text-xs font-semibold text-emerald-400 hover:text-emerald-300 transition"
+						>
+							<span>Show All Artists</span>
+							<ArrowRight class="w-3.5 h-3.5" />
+						</a>
 					{/if}
 				</div>
 
@@ -521,8 +568,8 @@
 					{#if stats.topAlbums.length === 0}
 						<div class="py-6 text-center text-xs text-neutral-500">No album stats yet.</div>
 					{:else}
-						<div class="space-y-1.5 max-h-72 overflow-y-auto pr-1">
-							{#each stats.topAlbums as alb, idx}
+						<div class="space-y-1.5">
+							{#each stats.topAlbums.slice(0, 10) as alb, idx}
 								<button
 									type="button"
 									onclick={() => onOpenAlbumId?.(alb.albumId)}
@@ -546,6 +593,13 @@
 								</button>
 							{/each}
 						</div>
+						<a
+							href={sectionHref('albums')}
+							class="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-neutral-950/70 hover:bg-neutral-800/70 border border-neutral-800 text-xs font-semibold text-emerald-400 hover:text-emerald-300 transition"
+						>
+							<span>Show All Albums</span>
+							<ArrowRight class="w-3.5 h-3.5" />
+						</a>
 					{/if}
 				</div>
 			</div>
@@ -559,7 +613,7 @@
 						<div class="py-6 text-center text-xs text-neutral-500">No genre data yet.</div>
 					{:else}
 						<div class="space-y-2.5">
-							{#each stats.topGenres as g}
+							{#each stats.topGenres.slice(0, 10) as g}
 								{@const pct = Math.max(4, Math.round((g.listenedMs / maxGenreMs) * 100))}
 								<div class="space-y-1">
 									<div class="flex justify-between text-[11px]">
@@ -584,8 +638,8 @@
 					{#if stats.recentPlays.length === 0}
 						<div class="py-6 text-center text-xs text-neutral-500">No recent listening sessions yet.</div>
 					{:else}
-						<div class="space-y-1.5 max-h-64 overflow-y-auto pr-1">
-							{#each stats.recentPlays as ev}
+						<div class="space-y-1.5">
+							{#each stats.recentPlays.slice(0, 10) as ev}
 								<button
 									type="button"
 									onclick={() => onPlayTrackId?.(ev.trackId, ev.albumId)}
@@ -604,6 +658,13 @@
 								</button>
 							{/each}
 						</div>
+						<a
+							href={sectionHref('recent')}
+							class="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-neutral-950/70 hover:bg-neutral-800/70 border border-neutral-800 text-xs font-semibold text-emerald-400 hover:text-emerald-300 transition"
+						>
+							<span>Show All History</span>
+							<ArrowRight class="w-3.5 h-3.5" />
+						</a>
 					{/if}
 				</div>
 			</div>
