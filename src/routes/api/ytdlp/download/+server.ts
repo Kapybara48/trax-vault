@@ -73,8 +73,8 @@ function buildYtDlpOutputPattern(
 	const replaced = p
 		.replace(/\{index\}/gi, '%(playlist_index)02d')
 		.replace(/\{title\}/gi, '%(title)s')
-		.replace(/\{artist\}/gi, vars.artist.replace(/%/g, '%%'))
-		.replace(/\{album\}/gi, vars.album.replace(/%/g, '%%'))
+		.replace(/\{artist\}/gi, vars.artist)
+		.replace(/\{album\}/gi, vars.album)
 		.replace(/\{year\}/gi, vars.year);
 
 	return `${replaced}.%(ext)s`;
@@ -99,26 +99,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	}
 
 	const mode: 'single' | 'playlist' = body?.mode === 'playlist' ? 'playlist' : 'single';
-	const artist = sanitizeSegment(String(body?.artist || ''), 'Unknown Artist');
-	const album = sanitizeSegment(String(body?.album || ''), 'Singles');
-	const rawYear = String(body?.year || '').trim();
-	const year = /^\d{4}$/.test(rawYear) ? rawYear : '';
-
-	// Support custom folderPattern (default: "{artist}/{year}-{album}") with legacy folderStyle fallback
-	const folderPattern =
-		typeof body?.folderPattern === 'string' && body.folderPattern.trim()
-			? body.folderPattern.trim()
-			: body?.folderStyle === 'album'
-				? '{artist}/{album}'
-				: '{artist}/{year}-{album}';
-
-	// Support custom filePattern (default: "{index} - {title}" for playlist or "{title}" for single)
 	const filePattern =
 		typeof body?.filePattern === 'string' && body.filePattern.trim()
 			? body.filePattern.trim()
-			: body?.fileTemplate === 'title'
-				? '{title}'
-				: '{index} - {title}';
+			: '{index} - {title}';
 
 	const musicDir = getMusicDirectory();
 	let canonicalMusicDir: string;
@@ -129,13 +113,27 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ error: `Cannot access music directory: ${err?.message}` }, { status: 500 });
 	}
 
-	const folderSegments = resolveFolderSegments(folderPattern, { artist, album, year });
-	if (folderSegments.length === 0) {
-		folderSegments.push(artist, year ? `${year}-${album}` : album);
+	let destDir: string;
+	if (typeof body?.targetFolder === 'string') {
+		const cleaned = body.targetFolder.replace(/\\/g, '/').replace(/^\/+/, '').trim();
+		destDir = cleaned ? path.resolve(canonicalMusicDir, cleaned) : canonicalMusicDir;
+	} else {
+		const artist = sanitizeSegment(String(body?.artist || ''), 'Unknown Artist');
+		const album = sanitizeSegment(String(body?.album || ''), 'Singles');
+		const rawYear = String(body?.year || '').trim();
+		const year = /^\d{4}$/.test(rawYear) ? rawYear : '';
+		const folderPattern =
+			typeof body?.folderPattern === 'string' && body.folderPattern.trim()
+				? body.folderPattern.trim()
+				: '{artist}/{year}-{album}';
+		const folderSegments = resolveFolderSegments(folderPattern, { artist, album, year });
+		if (folderSegments.length === 0) {
+			folderSegments.push(artist, year ? `${year}-${album}` : album);
+		}
+		destDir = path.resolve(canonicalMusicDir, ...folderSegments);
 	}
-	const destDir = path.resolve(canonicalMusicDir, ...folderSegments);
 
-	if (!isPathWithin(destDir, canonicalMusicDir)) {
+	if (destDir !== canonicalMusicDir && !isPathWithin(destDir, canonicalMusicDir)) {
 		return json({ error: 'Invalid destination path' }, { status: 403 });
 	}
 
@@ -145,10 +143,16 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ error: `Failed to create folder: ${err?.message}` }, { status: 500 });
 	}
 
-	const outputPattern = buildYtDlpOutputPattern(filePattern, mode, { artist, album, year });
+	const outputPattern = buildYtDlpOutputPattern(filePattern, mode, {
+		artist: '%(artist,uploader)s',
+		album: '%(album)s',
+		year: '%(release_year)s'
+	});
 
 	const ffmpegPath = getFfmpegPath();
 	const args = [
+		'-f',
+		'bestaudio/bestaudio*',
 		'-x',
 		'--audio-format',
 		'flac',

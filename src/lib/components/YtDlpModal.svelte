@@ -8,9 +8,9 @@
 		ListMusic,
 		Music,
 		CheckCircle2,
-		Folder,
 		ArrowRight
 	} from '@lucide/svelte';
+	import MusicFolderPicker from '$lib/components/MusicFolderPicker.svelte';
 
 	interface Props {
 		open: boolean;
@@ -19,16 +19,7 @@
 	let { open = $bindable(false) }: Props = $props();
 
 	const WARNING_STORAGE_KEY = 'traxvault_ytdlp_warning_accepted';
-	const FOLDER_PATTERN_KEY = 'traxvault_ytdlp_folder_pattern';
 	const FILE_PATTERN_KEY = 'traxvault_ytdlp_file_pattern';
-
-	const FOLDER_PRESETS = [
-		{ value: '{artist}/{year}-{album}', label: 'artist/year-album' },
-		{ value: '{artist}/{album}', label: 'artist/album' },
-		{ value: '{artist}/{year} - {album}', label: 'artist/year - album' },
-		{ value: '{artist}/[{year}] {album}', label: 'artist/[year] album' },
-		{ value: 'custom', label: 'Custom pattern...' }
-	];
 
 	const FILE_PRESETS = [
 		{ value: '{index} - {title}', label: '01 - Track Title.flac' },
@@ -47,20 +38,13 @@
 		isPlaylist: boolean;
 		hasListParam: boolean;
 		title: string;
-		artist: string;
-		album: string;
-		year: string | number;
 		entryCount: number;
 		entries: Array<{ title: string; duration: number | null }>;
 	} | null>(null);
 
 	let downloadMode = $state<'single' | 'playlist'>('single');
-	let artist = $state('');
-	let album = $state('');
-	let year = $state('');
-	let folderPattern = $state('{artist}/{year}-{album}');
+	let targetFolder = $state('');
 	let filePattern = $state('{index} - {title}');
-	let folderPresetSelect = $state('{artist}/{year}-{album}');
 	let filePresetSelect = $state('{index} - {title}');
 
 	let downloading = $state(false);
@@ -72,11 +56,6 @@
 	$effect(() => {
 		if (open && typeof localStorage !== 'undefined') {
 			warningAccepted = localStorage.getItem(WARNING_STORAGE_KEY) === '1';
-			const savedFolder = localStorage.getItem(FOLDER_PATTERN_KEY);
-			if (savedFolder) {
-				folderPattern = savedFolder;
-				folderPresetSelect = FOLDER_PRESETS.some((p) => p.value === savedFolder) ? savedFolder : 'custom';
-			}
 			const savedFile = localStorage.getItem(FILE_PATTERN_KEY);
 			if (savedFile) {
 				filePattern = savedFile;
@@ -85,26 +64,17 @@
 		}
 	});
 
-	function persistPatterns() {
+	function persistFilePattern() {
 		try {
-			localStorage.setItem(FOLDER_PATTERN_KEY, folderPattern);
 			localStorage.setItem(FILE_PATTERN_KEY, filePattern);
 		} catch {}
-	}
-
-	function handleFolderPresetChange(val: string) {
-		folderPresetSelect = val;
-		if (val !== 'custom') {
-			folderPattern = val;
-			persistPatterns();
-		}
 	}
 
 	function handleFilePresetChange(val: string) {
 		filePresetSelect = val;
 		if (val !== 'custom') {
 			filePattern = val;
-			persistPatterns();
+			persistFilePattern();
 		}
 	}
 
@@ -123,9 +93,6 @@
 		downloadDone = false;
 		destRelative = '';
 		logs = [];
-		artist = '';
-		album = '';
-		year = '';
 		downloadMode = 'single';
 	}
 
@@ -133,46 +100,6 @@
 		if (downloading) return;
 		open = false;
 	}
-
-	const previewPath = $derived.by(() => {
-		const a = (artist || 'Artist').trim();
-		const alb = (album || 'Album').trim();
-		const rawY = year.trim();
-		const y = /^\d{4}$/.test(rawY) ? rawY : '';
-
-		const segs = (folderPattern || '{artist}/{year}-{album}')
-			.split(/[/\\]+/)
-			.map((seg) => {
-				let s = seg;
-				if (!y) {
-					s = s
-						.replace(/[\[\(]\s*\{year\}\s*[\]\)]\s*[-_–—]?\s*/gi, '')
-						.replace(/\{year\}\s*[-_–—]+\s*/gi, '')
-						.replace(/\s*[-_–—]+\s*\{year\}/gi, '')
-						.replace(/\{year\}/gi, '');
-				}
-				return s
-					.replace(/\{artist\}/gi, a)
-					.replace(/\{album\}/gi, alb)
-					.replace(/\{year\}/gi, y)
-					.trim();
-			})
-			.filter(Boolean);
-
-		let fname = (filePattern || '{index} - {title}').replace(/[/\\]+/g, ' ').replace(/\.flac$/i, '').trim();
-		if (downloadMode === 'single') {
-			fname = fname.replace(/\{index\}\s*[-._–—]*\s*/gi, '').trim() || '{title}';
-		}
-		fname = fname
-			.replace(/\{index\}/gi, '01')
-			.replace(/\{title\}/gi, 'Track Title')
-			.replace(/\{artist\}/gi, a)
-			.replace(/\{album\}/gi, alb)
-			.replace(/\{year\}/gi, y)
-			.trim() || 'Track Title';
-
-		return `/music/${segs.join('/')}/${fname}.flac`;
-	});
 
 	async function probeUrl() {
 		const trimmed = url.trim();
@@ -196,9 +123,6 @@
 				return;
 			}
 			probeResult = data;
-			artist = data.artist || '';
-			album = data.album || '';
-			year = data.year ? String(data.year) : '';
 			downloadMode = data.isPlaylist ? 'playlist' : 'single';
 		} catch (err: any) {
 			probeError = err?.message || 'Network error while inspecting URL';
@@ -221,10 +145,7 @@
 				body: JSON.stringify({
 					url: url.trim(),
 					mode: downloadMode,
-					artist: artist.trim() || 'Unknown Artist',
-					album: album.trim() || 'Singles',
-					year: year.trim(),
-					folderPattern: folderPattern.trim() || '{artist}/{year}-{album}',
+					targetFolder,
 					filePattern: filePattern.trim() || '{index} - {title}'
 				})
 			});
@@ -266,7 +187,7 @@
 							if (payload.line) logs = [...logs.slice(-80), payload.line];
 						} else if (eventName === 'done') {
 							downloadDone = true;
-							if (payload.destRelative) destRelative = payload.destRelative;
+							if (payload.destRelative !== undefined) destRelative = payload.destRelative;
 						} else if (eventName === 'error') {
 							downloadError = payload.error || 'Download failed';
 						}
@@ -295,8 +216,8 @@
 						<Download class="w-4 h-4" />
 					</div>
 					<div>
-						<h2 class="text-sm font-black text-white">yt-dlp FLAC Downloader</h2>
-						<p class="text-[11px] text-neutral-400">Extracts lossless FLAC directly into your music folder</p>
+						<h2 class="text-sm font-black text-white">yt-dlp Audio Downloader (FLAC)</h2>
+						<p class="text-[11px] text-neutral-400">Audio-only extraction directly into your selected folder</p>
 					</div>
 				</div>
 				<button
@@ -345,7 +266,7 @@
 				{:else}
 					<!-- URL Input + Probe -->
 					<div class="space-y-2">
-						<label class="block text-xs font-semibold text-neutral-300">Media or Playlist URL</label>
+						<label class="block text-xs font-semibold text-neutral-300">Audio / Playlist URL</label>
 						<div class="flex gap-2">
 							<input
 								type="url"
@@ -416,88 +337,21 @@
 						</div>
 					{/if}
 
-					<!-- Folder & Naming Structure -->
-					<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-						<div>
-							<label class="block text-[11px] font-semibold text-neutral-400 mb-1">Artist</label>
-							<input
-								type="text"
-								bind:value={artist}
-								disabled={downloading}
-								placeholder="Artist Name"
-								class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
-							/>
-						</div>
-						<div>
-							<label class="block text-[11px] font-semibold text-neutral-400 mb-1">Album</label>
-							<input
-								type="text"
-								bind:value={album}
-								disabled={downloading}
-								placeholder="Album Name"
-								class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
-							/>
-						</div>
-						<div>
-							<label class="block text-[11px] font-semibold text-neutral-400 mb-1">Year (optional)</label>
-							<input
-								type="text"
-								bind:value={year}
-								disabled={downloading}
-								placeholder="2024"
-								maxlength="4"
-								class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs text-white font-mono focus:border-emerald-500 focus:outline-none"
-							/>
-						</div>
+					<!-- Interactive Music Folder Explorer -->
+					<div class="space-y-1.5">
+						<label class="block text-xs font-semibold text-neutral-300">Choose or Create Destination Folder</label>
+						<MusicFolderPicker bind:selectedPath={targetFolder} disabled={downloading} />
 					</div>
 
-					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-						<div class="space-y-1.5">
-							<label class="block text-[11px] font-semibold text-neutral-400">Folder Pattern</label>
-							<select
-								value={folderPresetSelect}
-								onchange={(e) => handleFolderPresetChange(e.currentTarget.value)}
-								disabled={downloading}
-								class="w-full rounded-xl px-3 py-2 text-xs"
-							>
-								{#each FOLDER_PRESETS as p}
-									<option value={p.value}>{p.label}</option>
-								{/each}
-							</select>
-							{#if folderPresetSelect === 'custom'}
-								<input
-									type="text"
-									bind:value={folderPattern}
-									oninput={persistPatterns}
-									disabled={downloading}
-									placeholder={'{artist}/{year}-{album}'}
-									class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs font-mono text-emerald-300 focus:border-emerald-500 focus:outline-none"
-								/>
-								<div class="flex flex-wrap gap-1">
-									{#each ['{artist}', '{year}', '{album}'] as token}
-										<button
-											type="button"
-											disabled={downloading}
-											onclick={() => {
-												folderPattern += token;
-												persistPatterns();
-											}}
-											class="rounded-md bg-neutral-800 hover:bg-neutral-700 px-1.5 py-0.5 text-[10px] font-mono text-neutral-300 cursor-pointer"
-										>
-											+{token}
-										</button>
-									{/each}
-								</div>
-							{/if}
-						</div>
-
-						<div class="space-y-1.5">
-							<label class="block text-[11px] font-semibold text-neutral-400">Filename Pattern</label>
+					<!-- Filename Pattern -->
+					<div class="space-y-1.5">
+						<label class="block text-[11px] font-semibold text-neutral-400">Filename Pattern</label>
+						<div class="flex flex-col sm:flex-row gap-2">
 							<select
 								value={filePresetSelect}
 								onchange={(e) => handleFilePresetChange(e.currentTarget.value)}
 								disabled={downloading}
-								class="w-full rounded-xl px-3 py-2 text-xs"
+								class="rounded-xl px-3 py-2 text-xs sm:w-56"
 							>
 								{#each FILE_PRESETS as p}
 									<option value={p.value}>{p.label}</option>
@@ -507,34 +361,30 @@
 								<input
 									type="text"
 									bind:value={filePattern}
-									oninput={persistPatterns}
+									oninput={persistFilePattern}
 									disabled={downloading}
 									placeholder={'{index} - {title}'}
-									class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs font-mono text-emerald-300 focus:border-emerald-500 focus:outline-none"
+									class="flex-1 rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs font-mono text-emerald-300 focus:border-emerald-500 focus:outline-none"
 								/>
-								<div class="flex flex-wrap gap-1">
-									{#each ['{index}', '{title}', '{artist}', '{album}', '{year}'] as token}
-										<button
-											type="button"
-											disabled={downloading}
-											onclick={() => {
-												filePattern += token;
-												persistPatterns();
-											}}
-											class="rounded-md bg-neutral-800 hover:bg-neutral-700 px-1.5 py-0.5 text-[10px] font-mono text-neutral-300 cursor-pointer"
-										>
-											+{token}
-										</button>
-									{/each}
-								</div>
 							{/if}
 						</div>
-					</div>
-
-					<!-- Live Path Preview -->
-					<div class="rounded-xl border border-neutral-800 bg-neutral-950/70 px-3.5 py-2.5 flex items-center gap-2 text-[11px] font-mono text-neutral-300 overflow-x-auto">
-						<Folder class="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-						<span class="truncate">{previewPath}</span>
+						{#if filePresetSelect === 'custom'}
+							<div class="flex flex-wrap gap-1">
+								{#each ['{index}', '{title}', '{artist}', '{album}', '{year}'] as token}
+									<button
+										type="button"
+										disabled={downloading}
+										onclick={() => {
+											filePattern += token;
+											persistFilePattern();
+										}}
+										class="rounded-md bg-neutral-800 hover:bg-neutral-700 px-1.5 py-0.5 text-[10px] font-mono text-neutral-300 cursor-pointer"
+									>
+										+{token}
+									</button>
+								{/each}
+							</div>
+						{/if}
 					</div>
 
 					<!-- Progress Log -->
@@ -556,7 +406,7 @@
 						<div class="rounded-xl bg-emerald-950/50 border border-emerald-500/40 p-3.5 flex flex-wrap items-center justify-between gap-3">
 							<div class="flex items-center gap-2 text-xs text-emerald-300 font-semibold">
 								<CheckCircle2 class="w-4 h-4 shrink-0" />
-								<span>FLAC saved to <code class="text-white">{destRelative}</code></span>
+								<span>FLAC saved to <code class="text-white">/music{destRelative ? `/${destRelative}` : ''}</code></span>
 							</div>
 							<a
 								href="/scan"
@@ -596,7 +446,7 @@
 							>
 								{#if downloading}
 									<Loader2 class="w-3.5 h-3.5 animate-spin" />
-									<span>Downloading FLAC...</span>
+									<span>Downloading Audio...</span>
 								{:else}
 									<Download class="w-3.5 h-3.5" />
 									<span>Download FLAC</span>

@@ -33,19 +33,26 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			return json({ error: 'No files provided' }, { status: 400 });
 		}
 
-		const artist = sanitizeSegment(String(formData.get('artist') || ''), 'Unknown Artist');
-		const album = sanitizeSegment(String(formData.get('album') || ''), 'Uploads');
-		const rawYear = String(formData.get('year') || '').trim();
-		const year = /^\d{4}$/.test(rawYear) ? rawYear : '';
-		const folderStyle = formData.get('folderStyle') === 'album' ? 'album' : 'year_album';
-
 		const musicDir = getMusicDirectory();
 		if (!fs.existsSync(musicDir)) fs.mkdirSync(musicDir, { recursive: true });
 		const canonicalMusicDir = fs.realpathSync(musicDir);
 
-		const albumFolder = folderStyle === 'year_album' && year ? `${year}-${album}` : album;
-		const destDir = path.resolve(canonicalMusicDir, artist, albumFolder);
-		if (!isPathWithin(destDir, canonicalMusicDir)) {
+		const rawTargetFolder = formData.get('targetFolder');
+		let destDir: string;
+		if (typeof rawTargetFolder === 'string') {
+			const cleaned = rawTargetFolder.replace(/\\/g, '/').replace(/^\/+/, '').trim();
+			destDir = cleaned ? path.resolve(canonicalMusicDir, cleaned) : canonicalMusicDir;
+		} else {
+			const artist = sanitizeSegment(String(formData.get('artist') || ''), 'Unknown Artist');
+			const album = sanitizeSegment(String(formData.get('album') || ''), 'Uploads');
+			const rawYear = String(formData.get('year') || '').trim();
+			const year = /^\d{4}$/.test(rawYear) ? rawYear : '';
+			const folderStyle = formData.get('folderStyle') === 'album' ? 'album' : 'year_album';
+			const albumFolder = folderStyle === 'year_album' && year ? `${year}-${album}` : album;
+			destDir = path.resolve(canonicalMusicDir, artist, albumFolder);
+		}
+
+		if (destDir !== canonicalMusicDir && !isPathWithin(destDir, canonicalMusicDir)) {
 			return json({ error: 'Invalid destination path' }, { status: 403 });
 		}
 
