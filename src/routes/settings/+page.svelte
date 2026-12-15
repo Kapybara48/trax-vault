@@ -37,6 +37,7 @@
 	} from '@lucide/svelte';
 	import { confirmAction, alertAction } from '$lib/services/dialog.svelte.js';
 	import { offlineStorage } from '$lib/services/offline.svelte.js';
+	import CustomSelect from '$lib/components/CustomSelect.svelte';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
@@ -1106,16 +1107,16 @@
 									Choose quality for future offline downloads. Space Saver mode (128k MP3) saves up to 85% phone storage.
 								</div>
 							</div>
-							<select
+							<CustomSelect
 								value={offlineStorage.downloadQuality}
-								onchange={(e) => offlineStorage.setDownloadQuality((e.target as HTMLSelectElement).value as any)}
-								class="px-3 py-1.5 rounded-md bg-neutral-900 border border-neutral-700 text-xs text-white focus:outline-none focus:border-emerald-500"
-							>
-								<option value="original">Original Lossless (FLAC/Source)</option>
-								<option value="320">320 kbps MP3 (High Fidelity)</option>
-								<option value="192">192 kbps MP3 (Balanced)</option>
-								<option value="128">128 kbps MP3 (Space Saver)</option>
-							</select>
+								onchange={(val) => offlineStorage.setDownloadQuality(String(val) as any)}
+								options={[
+									{ value: 'original', label: 'Original Lossless (FLAC/Source)' },
+									{ value: '320', label: '320 kbps MP3 (High Fidelity)' },
+									{ value: '192', label: '192 kbps MP3 (Balanced)' },
+									{ value: '128', label: '128 kbps MP3 (Space Saver)' }
+								]}
+							/>
 						</div>
 					</div>
 				</div>
@@ -1503,16 +1504,16 @@
 									Choose quality for future offline downloads. Space Saver mode (128k MP3) saves up to 85% phone storage.
 								</div>
 							</div>
-							<select
+							<CustomSelect
 								value={offlineStorage.downloadQuality}
-								onchange={(e) => offlineStorage.setDownloadQuality((e.target as HTMLSelectElement).value as any)}
-								class="px-3 py-1.5 rounded-md bg-neutral-900 border border-neutral-700 text-xs text-white focus:outline-none focus:border-emerald-500"
-							>
-								<option value="original">Original Lossless (FLAC/Source)</option>
-								<option value="320">320 kbps MP3 (High Fidelity)</option>
-								<option value="192">192 kbps MP3 (Balanced)</option>
-								<option value="128">128 kbps MP3 (Space Saver)</option>
-							</select>
+								onchange={(val) => offlineStorage.setDownloadQuality(String(val) as any)}
+								options={[
+									{ value: 'original', label: 'Original Lossless (FLAC/Source)' },
+									{ value: '320', label: '320 kbps MP3 (High Fidelity)' },
+									{ value: '192', label: '192 kbps MP3 (Balanced)' },
+									{ value: '128', label: '128 kbps MP3 (Space Saver)' }
+								]}
+							/>
 						</div>
 					</div>
 				</div>
@@ -1584,14 +1585,15 @@
 						<label for="modalRole" class="block text-xs font-semibold text-neutral-300 mb-1">
 							Role &amp; Permissions
 						</label>
-						<select
+						<CustomSelect
 							id="modalRole"
 							bind:value={newUserRole}
-							class="w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs sm:text-sm text-neutral-100 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
-						>
-							<option value="user">User (Standard streaming &amp; personal playlists)</option>
-							<option value="admin">Administrator (Full settings &amp; tagging management)</option>
-						</select>
+							class="w-full"
+							options={[
+								{ value: 'user', label: 'User (Standard streaming & personal playlists)' },
+								{ value: 'admin', label: 'Administrator (Full settings & tagging management)' }
+							]}
+						/>
 					</div>
 
 					<div class="flex items-center justify-end gap-2.5 pt-3 border-t border-neutral-800">

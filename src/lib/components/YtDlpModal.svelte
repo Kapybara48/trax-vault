@@ -11,6 +11,7 @@
 		ArrowRight
 	} from '@lucide/svelte';
 	import MusicFolderPicker from '$lib/components/MusicFolderPicker.svelte';
+	import CustomSelect from '$lib/components/CustomSelect.svelte';
 
 	interface Props {
 		open: boolean;
@@ -347,16 +348,13 @@
 					<div class="space-y-1.5">
 						<label class="block text-[11px] font-semibold text-neutral-400">Filename Pattern</label>
 						<div class="flex flex-col sm:flex-row gap-2">
-							<select
+							<CustomSelect
 								value={filePresetSelect}
-								onchange={(e) => handleFilePresetChange(e.currentTarget.value)}
+								onchange={(val) => handleFilePresetChange(String(val))}
 								disabled={downloading}
-								class="rounded-xl px-3 py-2 text-xs sm:w-56"
-							>
-								{#each FILE_PRESETS as p}
-									<option value={p.value}>{p.label}</option>
-								{/each}
-							</select>
+								class="sm:w-56"
+								options={FILE_PRESETS}
+							/>
 							{#if filePresetSelect === 'custom'}
 								<input
 									type="text"

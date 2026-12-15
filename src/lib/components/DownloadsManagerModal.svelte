@@ -18,6 +18,7 @@
 	import { offlineStorage } from '$lib/services/offline.svelte.js';
 	import { formatBytes } from '$lib/utils.js';
 	import { confirmAction } from '$lib/services/dialog.svelte.js';
+	import CustomSelect from '$lib/components/CustomSelect.svelte';
 
 	interface Props {
 		isOpen: boolean;
@@ -357,16 +358,17 @@
 							<label class="block font-bold text-white text-xs">
 								Default Download Audio Quality
 							</label>
-							<select
+							<CustomSelect
 								value={offlineStorage.downloadQuality}
-								onchange={(e) => offlineStorage.setDownloadQuality((e.target as HTMLSelectElement).value as any)}
-								class="w-full bg-neutral-900 border border-neutral-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-							>
-								<option value="original">Original Master (FLAC / Lossless Bit-Perfect)</option>
-								<option value="320">320 kbps MP3 (Ultra High Quality - Recommended for saving space)</option>
-								<option value="192">192 kbps MP3 (Standard Fidelity - Compact)</option>
-								<option value="128">128 kbps MP3 (Maximum Storage Conservation)</option>
-							</select>
+								onchange={(val) => offlineStorage.setDownloadQuality(String(val) as any)}
+								class="w-full"
+								options={[
+									{ value: 'original', label: 'Original Master (FLAC / Lossless Bit-Perfect)' },
+									{ value: '320', label: '320 kbps MP3 (Ultra High Quality - Recommended for saving space)' },
+									{ value: '192', label: '192 kbps MP3 (Standard Fidelity - Compact)' },
+									{ value: '128', label: '128 kbps MP3 (Maximum Storage Conservation)' }
+								]}
+							/>
 							<p class="text-[11px] text-neutral-500 leading-relaxed">
 								Original stores raw lossless files. MP3 options transcode on-the-fly to conserve phone storage.
 							</p>

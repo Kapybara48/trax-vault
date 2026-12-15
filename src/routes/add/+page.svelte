@@ -36,6 +36,7 @@
 	import CoverCropModal from '$lib/components/CoverCropModal.svelte';
 	import { goto } from '$app/navigation';
 	import CustomToggle from '$lib/components/CustomToggle.svelte';
+	import CustomSelect from '$lib/components/CustomSelect.svelte';
 
 	type ActiveTab = 'musicbrainz' | 'manual';
 	let activeTab = $state<ActiveTab>('musicbrainz');
@@ -566,53 +567,25 @@
 							<!-- Audio Format Choice -->
 							<div>
 								<label class="block text-xs font-semibold text-neutral-300 mb-1.5">Audio Format</label>
-								<select
-									bind:value={mbDefaultFormat}
-									class="w-full rounded-xl border border-neutral-700 bg-neutral-900 px-3 py-2 text-xs font-semibold uppercase text-neutral-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-								>
-									{#each FORMAT_OPTIONS as opt}
-										<option value={opt.value}>{opt.label}</option>
-									{/each}
-								</select>
+								<CustomSelect bind:value={mbDefaultFormat} class="w-full font-semibold uppercase" options={FORMAT_OPTIONS} />
 							</div>
 
 							<!-- Audio Quality Choice -->
 							<div>
 								<label class="block text-xs font-semibold text-neutral-300 mb-1.5">Audio Quality Assessment</label>
-								<select
-									bind:value={mbDefaultQuality}
-									class="w-full rounded-xl border border-neutral-700 bg-neutral-900 px-3 py-2 text-xs font-medium text-neutral-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-								>
-									{#each QUALITY_OPTIONS as opt}
-										<option value={opt.value}>{opt.label}</option>
-									{/each}
-								</select>
+								<CustomSelect bind:value={mbDefaultQuality} class="w-full" options={QUALITY_OPTIONS} />
 							</div>
 
 							<!-- Lyrics Choice -->
 							<div>
 								<label class="block text-xs font-semibold text-neutral-300 mb-1.5">Lyrics Available</label>
-								<select
-									bind:value={mbDefaultLyrics}
-									class="w-full rounded-xl border border-neutral-700 bg-neutral-900 px-3 py-2 text-xs font-medium text-neutral-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-								>
-									{#each LYRICS_OPTIONS as opt}
-										<option value={opt.value}>{opt.label}</option>
-									{/each}
-								</select>
+								<CustomSelect bind:value={mbDefaultLyrics} class="w-full" options={LYRICS_OPTIONS} />
 							</div>
 
 							<!-- Censorship Choice -->
 							<div>
 								<label class="block text-xs font-semibold text-neutral-300 mb-1.5">Censorship Status</label>
-								<select
-									bind:value={mbDefaultCensorship}
-									class="w-full rounded-xl border border-neutral-700 bg-neutral-900 px-3 py-2 text-xs font-medium text-neutral-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-								>
-									{#each CENSORSHIP_OPTIONS as opt}
-										<option value={opt.value}>{opt.label}</option>
-									{/each}
-								</select>
+								<CustomSelect bind:value={mbDefaultCensorship} class="w-full" options={CENSORSHIP_OPTIONS} />
 							</div>
 						</div>
 					</div>
@@ -708,15 +681,17 @@
 
 				<div>
 					<label class="block text-xs font-semibold text-neutral-300 mb-1">Media Format</label>
-					<select
+					<CustomSelect
+						size="md"
 						bind:value={manualMediaType}
-						class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-					>
-						<option value="Digital">Digital / Web</option>
-						<option value="CD">CD</option>
-						<option value="Vinyl">Vinyl</option>
-						<option value="Cassette">Cassette</option>
-					</select>
+						class="w-full"
+						options={[
+							{ value: 'Digital', label: 'Digital / Web' },
+							{ value: 'CD', label: 'CD' },
+							{ value: 'Vinyl', label: 'Vinyl' },
+							{ value: 'Cassette', label: 'Cassette' }
+						]}
+					/>
 				</div>
 
 				<div>
@@ -838,34 +813,13 @@
 								/>
 
 								<!-- Format -->
-								<select
-									bind:value={t.format}
-									class="rounded-lg border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs font-semibold uppercase text-neutral-200"
-								>
-									{#each FORMAT_OPTIONS as opt}
-										<option value={opt.value}>{opt.label}</option>
-									{/each}
-								</select>
+								<CustomSelect size="xs" bind:value={t.format} class="font-semibold uppercase" options={FORMAT_OPTIONS} />
 
 								<!-- Lyrics -->
-								<select
-									bind:value={t.lyrics}
-									class="rounded-lg border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-neutral-200"
-								>
-									{#each LYRICS_OPTIONS as opt}
-										<option value={opt.value}>{opt.label}</option>
-									{/each}
-								</select>
+								<CustomSelect size="xs" bind:value={t.lyrics} options={LYRICS_OPTIONS} />
 
 								<!-- Censorship -->
-								<select
-									bind:value={t.censorship}
-									class="rounded-lg border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-neutral-200"
-								>
-									{#each CENSORSHIP_OPTIONS as opt}
-										<option value={opt.value}>{opt.label}</option>
-									{/each}
-								</select>
+								<CustomSelect size="xs" bind:value={t.censorship} options={CENSORSHIP_OPTIONS} />
 
 								<button
 									type="button"

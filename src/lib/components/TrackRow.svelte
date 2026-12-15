@@ -28,6 +28,7 @@
 	} from '@lucide/svelte';
 	import DeleteTrackModal from '$lib/components/DeleteTrackModal.svelte';
 	import { alertAction } from '$lib/services/dialog.svelte.js';
+	import CustomSelect from '$lib/components/CustomSelect.svelte';
 
 	interface Props {
 		track: Track;
@@ -410,61 +411,45 @@
 	<div class="flex flex-wrap items-center justify-between gap-2 pt-1 pl-8.5">
 		<div class="flex flex-wrap items-center gap-1.5">
 			<!-- Format -->
-			<select
+			<CustomSelect
+				size="xs"
 				value={track.format}
-				onchange={(e) => updateField('format', e.currentTarget.value)}
+				onchange={(val) => updateField('format', String(val))}
 				disabled={isUpdating}
-				class="rounded-lg border px-2 py-1 text-xs font-semibold uppercase tracking-wide cursor-pointer transition focus:outline-none focus:ring-1 focus:ring-emerald-500 {getFormatBadgeClass(track.format)}"
-			>
-				{#each FORMAT_OPTIONS as opt}
-					<option value={opt.value} class="bg-neutral-900 text-neutral-200">
-						{opt.label}
-					</option>
-				{/each}
-			</select>
+				class="font-semibold uppercase tracking-wide {getFormatBadgeClass(track.format)}"
+				options={FORMAT_OPTIONS}
+			/>
 
 			<!-- Quality -->
-			<select
+			<CustomSelect
+				size="xs"
 				value={track.quality_rating}
-				onchange={(e) => updateField('quality_rating', e.currentTarget.value)}
+				onchange={(val) => updateField('quality_rating', String(val))}
 				disabled={isUpdating}
-				class="rounded-lg border px-2 py-1 text-xs font-medium cursor-pointer transition focus:outline-none focus:ring-1 focus:ring-emerald-500 {QUALITY_OPTIONS.find(q => q.value === track.quality_rating)?.color || 'text-neutral-300 bg-neutral-900 border-neutral-800'}"
-			>
-				{#each QUALITY_OPTIONS as q}
-					<option value={q.value} class="bg-neutral-900 text-neutral-200">
-						{q.label}
-					</option>
-				{/each}
-			</select>
+				class="font-medium {QUALITY_OPTIONS.find(q => q.value === track.quality_rating)?.color || 'text-neutral-300 bg-neutral-900 border-neutral-800'}"
+				options={QUALITY_OPTIONS}
+			/>
 
 			<!-- Censorship -->
-			<select
+			<CustomSelect
+				size="xs"
 				value={track.censorship}
-				onchange={(e) => updateField('censorship', e.currentTarget.value)}
+				onchange={(val) => updateField('censorship', String(val))}
 				disabled={isUpdating}
-				class="rounded-lg border px-2 py-1 text-xs font-medium cursor-pointer transition focus:outline-none focus:ring-1 focus:ring-emerald-500 {CENSORSHIP_OPTIONS.find(c => c.value === track.censorship)?.color || 'text-neutral-300 bg-neutral-900 border-neutral-800'}"
-			>
-				{#each CENSORSHIP_OPTIONS as opt}
-					<option value={opt.value} class="bg-neutral-900 text-neutral-200">
-						{opt.label}
-					</option>
-				{/each}
-			</select>
+				class="font-medium {CENSORSHIP_OPTIONS.find(c => c.value === track.censorship)?.color || 'text-neutral-300 bg-neutral-900 border-neutral-800'}"
+				options={CENSORSHIP_OPTIONS}
+			/>
 
 			<!-- Lyrics -->
 			<div class="flex items-center gap-1">
-				<select
+				<CustomSelect
+					size="xs"
 					value={track.lyrics}
-					onchange={(e) => updateField('lyrics', e.currentTarget.value)}
+					onchange={(val) => updateField('lyrics', String(val))}
 					disabled={isUpdating}
-					class="rounded-lg border px-2 py-1 text-xs font-medium cursor-pointer transition focus:outline-none focus:ring-1 focus:ring-emerald-500 {LYRICS_OPTIONS.find(l => l.value === track.lyrics)?.color || 'text-neutral-300 bg-neutral-900 border-neutral-800'}"
-				>
-					{#each LYRICS_OPTIONS as opt}
-						<option value={opt.value} class="bg-neutral-900 text-neutral-200">
-							{opt.label}
-						</option>
-					{/each}
-				</select>
+					class="font-medium {LYRICS_OPTIONS.find(l => l.value === track.lyrics)?.color || 'text-neutral-300 bg-neutral-900 border-neutral-800'}"
+					options={LYRICS_OPTIONS}
+				/>
 
 				{#if onOpenLyrics}
 					<button

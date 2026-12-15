@@ -37,6 +37,7 @@
 	} from '@lucide/svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import CustomCheckbox from '$lib/components/CustomCheckbox.svelte';
+	import CustomSelect from '$lib/components/CustomSelect.svelte';
 	import { confirmAction, alertAction } from '$lib/services/dialog.svelte.js';
 
 	let { data }: { data: PageData } = $props();
@@ -1146,57 +1147,41 @@
 										<!-- Badges & Overrides -->
 										<div class="flex flex-wrap items-center gap-2">
 											<!-- Format Dropdown -->
-											<select
+											<CustomSelect
+												size="xs"
 												bind:value={track.format}
-												class="rounded-lg border px-2 py-0.5 text-[11px] font-semibold uppercase {getFormatBadgeClass(track.format)}"
+												class="font-semibold uppercase {getFormatBadgeClass(track.format)}"
 												title="Detected audio format (click to change)"
-											>
-												{#each FORMAT_OPTIONS as opt}
-													<option value={opt.value} class="bg-neutral-900 text-neutral-200">
-														{opt.label}
-													</option>
-												{/each}
-											</select>
+												options={FORMAT_OPTIONS}
+											/>
 
 											<!-- Quality Dropdown -->
-											<select
+											<CustomSelect
+												size="xs"
 												bind:value={track.quality_rating}
-												class="rounded-lg border px-2 py-0.5 text-[11px] font-medium {QUALITY_OPTIONS.find(q => q.value === track.quality_rating)?.color}"
+												class="font-medium {QUALITY_OPTIONS.find(q => q.value === track.quality_rating)?.color}"
 												title="Audio quality"
-											>
-												{#each QUALITY_OPTIONS as q}
-													<option value={q.value} class="bg-neutral-900 text-neutral-200">
-														{q.label}
-													</option>
-												{/each}
-											</select>
+												options={QUALITY_OPTIONS}
+											/>
 
 											<!-- Censorship Dropdown -->
-											<select
+											<CustomSelect
+												size="xs"
 												bind:value={track.censorship}
-												class="rounded-lg border px-2 py-0.5 text-[11px] font-medium {CENSORSHIP_OPTIONS.find(c => c.value === track.censorship)?.color}"
+												class="font-medium {CENSORSHIP_OPTIONS.find(c => c.value === track.censorship)?.color}"
 												title="Censorship status"
-											>
-												{#each CENSORSHIP_OPTIONS as c}
-													<option value={c.value} class="bg-neutral-900 text-neutral-200">
-														{c.label}
-													</option>
-												{/each}
-											</select>
+												options={CENSORSHIP_OPTIONS}
+											/>
 
 											<!-- Lyrics Dropdown & Source Badge -->
 											<div class="inline-flex items-center gap-1">
-												<select
+												<CustomSelect
+													size="xs"
 													bind:value={track.lyrics}
-													class="rounded-lg border px-2 py-0.5 text-[11px] font-medium {LYRICS_OPTIONS.find(l => l.value === track.lyrics)?.color}"
+													class="font-medium {LYRICS_OPTIONS.find(l => l.value === track.lyrics)?.color}"
 													title="Lyrics status (.lrc file detected, unsynced, or missing)"
-												>
-													{#each LYRICS_OPTIONS as l}
-														<option value={l.value} class="bg-neutral-900 text-neutral-200">
-															{l.label}
-														</option>
-													{/each}
-												</select>
+													options={LYRICS_OPTIONS}
+												/>
 												{#if track.has_lrc_file}
 													<span class="text-[10px] text-emerald-400 font-mono bg-emerald-950/50 border border-emerald-800/50 rounded px-1.5 py-0.5" title="Companion .lrc file in album directory">.lrc file</span>
 												{:else if track.has_txt_file}
@@ -1324,17 +1309,15 @@ volumes:
 								Target Vault Album to Upgrade
 							</label>
 							{#if vaultAlbums.length > 0}
-								<select
+								<CustomSelect
 									id="merge-target-vault"
 									bind:value={mergeTargetVaultId}
-									class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
-								>
-									{#each vaultAlbums as va (va.id)}
-										<option value={va.id}>
-											{va.title} — {va.artist} ({va.track_count} tracks{va.release_year ? `, ${va.release_year}` : ''})
-										</option>
-									{/each}
-								</select>
+									class="w-full"
+									options={vaultAlbums.map((va) => ({
+										value: va.id,
+										label: `${va.title} — ${va.artist} (${va.track_count} tracks${va.release_year ? `, ${va.release_year}` : ''})`
+									}))}
+								/>
 							{:else}
 								<div class="rounded-xl border border-neutral-800 bg-neutral-950 p-3 text-neutral-400">
 									No albums are currently in your Vault. Switch to "Combine Scanned Albums" or import an album first.
@@ -1361,17 +1344,17 @@ volumes:
 							<label for="merge-target-scanned" class="block text-xs font-semibold text-neutral-300 mb-1.5">
 								Target Scanned Album to Combine Into
 							</label>
-							<select
+							<CustomSelect
 								id="merge-target-scanned"
 								bind:value={mergeTargetScannedKey}
-								class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2.5 text-xs text-white focus:border-amber-500 focus:outline-none"
-							>
-								{#each scannedAlbums.filter((a) => a.album_key !== mergeSourceAlbum?.album_key) as sa (sa.album_key)}
-									<option value={sa.album_key}>
-										{sa.title} — {sa.artist} ({sa.track_count} tracks{sa.already_in_vault ? ' • In Vault' : ''})
-									</option>
-								{/each}
-							</select>
+								class="w-full"
+								options={scannedAlbums
+									.filter((a) => a.album_key !== mergeSourceAlbum?.album_key)
+									.map((sa) => ({
+										value: sa.album_key,
+										label: `${sa.title} — ${sa.artist} (${sa.track_count} tracks${sa.already_in_vault ? ' • In Vault' : ''})`
+									}))}
+							/>
 						</div>
 
 						<div class="rounded-xl border border-amber-900/50 bg-amber-950/20 p-3 text-[11px] text-neutral-300 leading-relaxed">

@@ -50,6 +50,7 @@
 		ArrowUp,
 		ArrowDown
 	} from '@lucide/svelte';
+	import CustomSelect from '$lib/components/CustomSelect.svelte';
 
 	let { data }: { data: PageData } = $props();
 
@@ -2799,26 +2800,27 @@
 
 													<!-- Quick-pair Dropdown Trigger -->
 													<div class="shrink-0">
-														<select
+														<CustomSelect
+															size="xs"
 															value={matched ? matched.localTrack.id : ''}
-															onchange={(e) => {
-																const val = e.currentTarget.value;
+															onchange={(v) => {
+																const val = String(v || '');
 																if (val) {
 																	handleAssignLocalIdToMbTrack(parseInt(val, 10), mbTr.id);
 																} else if (matched) {
 																	handleUnpairTrack(matched.localTrack.id);
 																}
 															}}
-															class="rounded border border-neutral-800 bg-neutral-900 px-1 py-0.2 text-[9px] text-neutral-300 focus:outline-none focus:border-emerald-500 max-w-[65px] sm:max-w-[85px] truncate cursor-pointer"
+															class="max-w-[95px] !text-[10px] !py-0.5 !px-1.5"
 															title="Pick storage file"
-														>
-															<option value="">{matched ? 'Swap...' : '(Assign)'}</option>
-															{#each matches as m (m.localTrack.id)}
-																<option value={m.localTrack.id}>
-																	{m.localTrack.track_number}. {m.localTrack.title}
-																</option>
-															{/each}
-														</select>
+															options={[
+																{ value: '', label: matched ? 'Swap...' : '(Assign)' },
+																...matches.map((m) => ({
+																	value: m.localTrack.id,
+																	label: `${m.localTrack.track_number}. ${m.localTrack.title}`
+																}))
+															]}
+														/>
 													</div>
 												</div>
 											</div>

@@ -35,6 +35,7 @@
 	import UploadTracksModal from '$lib/components/UploadTracksModal.svelte';
 	import MergeAlbumsModal from '$lib/components/MergeAlbumsModal.svelte';
 	import CoverCropModal from '$lib/components/CoverCropModal.svelte';
+	import CustomSelect from '$lib/components/CustomSelect.svelte';
 	import type { LrcLibCandidate } from '$lib/types/index.js';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { confirmAction } from '$lib/services/dialog.svelte.js';
@@ -809,15 +810,17 @@
 
 						<div>
 							<label class="block text-xs font-semibold text-neutral-300 mb-1">Media Type</label>
-							<select
+							<CustomSelect
+								size="md"
 								bind:value={editMediaType}
-								class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-							>
-								<option value="Digital">Digital / Web</option>
-								<option value="CD">CD</option>
-								<option value="Vinyl">Vinyl</option>
-								<option value="Cassette">Cassette</option>
-							</select>
+								class="w-full"
+								options={[
+									{ value: 'Digital', label: 'Digital / Web' },
+									{ value: 'CD', label: 'CD' },
+									{ value: 'Vinyl', label: 'Vinyl' },
+									{ value: 'Cassette', label: 'Cassette' }
+								]}
+							/>
 						</div>
 					</div>
 
@@ -944,52 +947,24 @@
 					<div class="grid grid-cols-2 gap-3">
 						<div>
 							<label class="block text-xs font-semibold text-neutral-300 mb-1">Format</label>
-							<select
-								bind:value={newTrackFormat}
-								class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-							>
-								{#each FORMAT_OPTIONS as opt}
-									<option value={opt.value}>{opt.label}</option>
-								{/each}
-							</select>
+							<CustomSelect size="md" bind:value={newTrackFormat} class="w-full" options={FORMAT_OPTIONS} />
 						</div>
 
 						<div>
 							<label class="block text-xs font-semibold text-neutral-300 mb-1">Audio Quality</label>
-							<select
-								bind:value={newTrackQuality}
-								class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-							>
-								{#each QUALITY_OPTIONS as opt}
-									<option value={opt.value}>{opt.label}</option>
-								{/each}
-							</select>
+							<CustomSelect size="md" bind:value={newTrackQuality} class="w-full" options={QUALITY_OPTIONS} />
 						</div>
 					</div>
 
 					<div class="grid grid-cols-2 gap-3">
 						<div>
 							<label class="block text-xs font-semibold text-neutral-300 mb-1">Censorship</label>
-							<select
-								bind:value={newTrackCensorship}
-								class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-							>
-								{#each CENSORSHIP_OPTIONS as opt}
-									<option value={opt.value}>{opt.label}</option>
-								{/each}
-							</select>
+							<CustomSelect size="md" bind:value={newTrackCensorship} class="w-full" options={CENSORSHIP_OPTIONS} />
 						</div>
 
 						<div>
 							<label class="block text-xs font-semibold text-neutral-300 mb-1">Lyrics</label>
-							<select
-								bind:value={newTrackLyrics}
-								class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-							>
-								{#each LYRICS_OPTIONS as opt}
-									<option value={opt.value}>{opt.label}</option>
-								{/each}
-							</select>
+							<CustomSelect size="md" bind:value={newTrackLyrics} class="w-full" options={LYRICS_OPTIONS} />
 						</div>
 					</div>
 
@@ -1124,14 +1099,7 @@
 							<span>Mark Censored</span>
 						</button>
 						<span class="text-[11px] text-neutral-500">Lyrics Status:</span>
-						<select
-							bind:value={lyricsModalStatus}
-							class="rounded bg-neutral-950 border border-neutral-700 px-2 py-0.5 text-xs text-neutral-200 focus:outline-none focus:border-emerald-500"
-						>
-							{#each LYRICS_OPTIONS as opt}
-								<option value={opt.value}>{opt.label}</option>
-							{/each}
-						</select>
+						<CustomSelect size="xs" bind:value={lyricsModalStatus} options={LYRICS_OPTIONS} />
 					</div>
 				</div>
 

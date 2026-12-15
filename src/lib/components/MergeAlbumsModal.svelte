@@ -20,6 +20,7 @@
 		ChevronRight,
 		ExternalLink
 	} from '@lucide/svelte';
+	import CustomSelect from '$lib/components/CustomSelect.svelte';
 
 	interface MergeTrackItem {
 		id: string;
@@ -524,13 +525,14 @@
 						<div class="flex items-center gap-3">
 							<div class="flex items-center gap-1.5 text-[11px] text-neutral-400">
 								<span>Keep Metadata:</span>
-								<select
+								<CustomSelect
+									size="xs"
 									bind:value={keepMetadataFrom}
-									class="rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-200 focus:outline-none focus:border-purple-500 cursor-pointer"
-								>
-									<option value="primary">Primary ("{previewResult.targetAlbum.title}")</option>
-									<option value="secondary">Secondary ("{previewResult.sourceAlbum.title}")</option>
-								</select>
+									options={[
+										{ value: 'primary', label: `Primary ("${previewResult.targetAlbum.title}")` },
+										{ value: 'secondary', label: `Secondary ("${previewResult.sourceAlbum.title}")` }
+									]}
+								/>
 							</div>
 
 							<button

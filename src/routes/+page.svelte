@@ -36,6 +36,7 @@
 		Download
 	} from '@lucide/svelte';
 	import CustomCheckbox from '$lib/components/CustomCheckbox.svelte';
+	import CustomSelect from '$lib/components/CustomSelect.svelte';
 	import MergeAlbumsModal from '$lib/components/MergeAlbumsModal.svelte';
 	import YtDlpModal from '$lib/components/YtDlpModal.svelte';
 	import QuickUploadModal from '$lib/components/QuickUploadModal.svelte';
@@ -368,47 +369,50 @@
 
 			<div class="h-4 w-px bg-neutral-800 mx-0.5 hidden sm:block"></div>
 
-			<select
+			<CustomSelect
 				value={selectedFormat}
-				onchange={(e) => applyFilters({ format: e.currentTarget.value })}
-				class="rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-neutral-200 focus:outline-none focus:border-emerald-500 {selectedFormat !== 'all' && selectedFormat !== '' ? 'border-emerald-500 text-emerald-300' : ''}"
-			>
-				<option value="all">All Formats</option>
-				<option value="!FLAC">!FLAC (Non-FLAC)</option>
-				<option value="FLAC">FLAC</option>
-				<option value="MP3">MP3</option>
-				<option value="MP3_320">MP3 320k</option>
-				<option value="MP3_V0">MP3 V0</option>
-				<option value="MP3_128">MP3 128k</option>
-				<option value="AAC_256">AAC</option>
-				<option value="WAV">WAV</option>
-			</select>
+				onchange={(val) => applyFilters({ format: String(val) })}
+				class={selectedFormat !== 'all' && selectedFormat !== '' ? '!border-emerald-500 !text-emerald-300' : ''}
+				options={[
+					{ value: 'all', label: 'All Formats' },
+					{ value: '!FLAC', label: '!FLAC (Non-FLAC)' },
+					{ value: 'FLAC', label: 'FLAC' },
+					{ value: 'MP3', label: 'MP3' },
+					{ value: 'MP3_320', label: 'MP3 320k' },
+					{ value: 'MP3_V0', label: 'MP3 V0' },
+					{ value: 'MP3_128', label: 'MP3 128k' },
+					{ value: 'AAC_256', label: 'AAC' },
+					{ value: 'WAV', label: 'WAV' }
+				]}
+			/>
 
-			<select
+			<CustomSelect
 				value={selectedCensorship}
-				onchange={(e) => applyFilters({ censor: e.currentTarget.value })}
-				class="rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-neutral-200 focus:outline-none focus:border-emerald-500 {selectedCensorship !== 'all' && selectedCensorship !== '' ? 'border-emerald-500 text-emerald-300' : ''}"
-			>
-				<option value="all">All Censorship</option>
-				<option value="censored">Censored</option>
-				<option value="explicit">Explicit</option>
-				<option value="clean_original">Clean</option>
-				<option value="!censored">!Censored</option>
-			</select>
+				onchange={(val) => applyFilters({ censor: String(val) })}
+				class={selectedCensorship !== 'all' && selectedCensorship !== '' ? '!border-emerald-500 !text-emerald-300' : ''}
+				options={[
+					{ value: 'all', label: 'All Censorship' },
+					{ value: 'censored', label: 'Censored' },
+					{ value: 'explicit', label: 'Explicit' },
+					{ value: 'clean_original', label: 'Clean' },
+					{ value: '!censored', label: '!Censored' }
+				]}
+			/>
 
-			<select
+			<CustomSelect
 				value={selectedLyrics}
-				onchange={(e) => applyFilters({ lyrics: e.currentTarget.value })}
-				class="rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-neutral-200 focus:outline-none focus:border-emerald-500 {selectedLyrics !== 'all' && selectedLyrics !== '' ? 'border-emerald-500 text-emerald-300' : ''}"
-			>
-				<option value="all">All Lyrics</option>
-				<option value="missing">No Lyrics</option>
-				<option value="censored_lrc">Censored LRC</option>
-				<option value="unsynced_lrc">Unsynced LRC</option>
-				<option value="synced_lrc">Synced LRC</option>
-				<option value="plain_txt">Plain TXT</option>
-				<option value="!missing">Has Lyrics</option>
-			</select>
+				onchange={(val) => applyFilters({ lyrics: String(val) })}
+				class={selectedLyrics !== 'all' && selectedLyrics !== '' ? '!border-emerald-500 !text-emerald-300' : ''}
+				options={[
+					{ value: 'all', label: 'All Lyrics' },
+					{ value: 'missing', label: 'No Lyrics' },
+					{ value: 'censored_lrc', label: 'Censored LRC' },
+					{ value: 'unsynced_lrc', label: 'Unsynced LRC' },
+					{ value: 'synced_lrc', label: 'Synced LRC' },
+					{ value: 'plain_txt', label: 'Plain TXT' },
+					{ value: '!missing', label: 'Has Lyrics' }
+				]}
+			/>
 
 			{#if activeFilterCount > 0 || searchQuery || data.activeFilter !== 'all'}
 				<button

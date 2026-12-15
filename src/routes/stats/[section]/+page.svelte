@@ -10,6 +10,7 @@
 		Play,
 		Search
 	} from '@lucide/svelte';
+	import CustomSelect from '$lib/components/CustomSelect.svelte';
 
 	let { data }: { data: PageData } = $props();
 
@@ -144,18 +145,17 @@
 
 		<div class="flex flex-wrap items-center gap-2">
 			{#if data.isAdmin}
-				<select
+				<CustomSelect
 					bind:value={targetSelection}
-					onchange={() => updateUrl(range, targetSelection)}
-					aria-label="Select user statistics"
-					class="rounded-xl px-3 py-1.5 text-xs font-semibold"
-				>
-					<option value="me">My Stats</option>
-					<option value="all">All Users</option>
-					{#each data.users as u}
-						<option value="user:{u.id}">{u.username}</option>
-					{/each}
-				</select>
+					onchange={(val) => updateUrl(range, String(val))}
+					ariaLabel="Select user statistics"
+					class="font-semibold"
+					options={[
+						{ value: 'me', label: 'My Stats' },
+						{ value: 'all', label: 'All Users' },
+						...data.users.map((u: any) => ({ value: `user:${u.id}`, label: u.username }))
+					]}
+				/>
 			{/if}
 
 			<div class="flex items-center rounded-xl bg-neutral-950 border border-neutral-800 p-0.5 text-[11px] font-semibold">

@@ -18,6 +18,7 @@
 		History,
 		ArrowRight
 	} from '@lucide/svelte';
+	import CustomSelect from '$lib/components/CustomSelect.svelte';
 
 	interface Props {
 		isAdmin?: boolean;
@@ -194,18 +195,17 @@
 
 		<div class="flex flex-wrap items-center gap-2">
 			{#if isAdmin}
-				<select
+				<CustomSelect
 					bind:value={targetSelection}
 					onchange={() => fetchStats()}
-					aria-label="Select user statistics"
-					class="rounded-xl px-3 py-1.5 text-xs font-semibold"
-				>
-					<option value="me">My Stats</option>
-					<option value="all">All Users</option>
-					{#each availableUsers as u}
-						<option value="user:{u.id}">{u.username}</option>
-					{/each}
-				</select>
+					ariaLabel="Select user statistics"
+					class="font-semibold"
+					options={[
+						{ value: 'me', label: 'My Stats' },
+						{ value: 'all', label: 'All Users' },
+						...availableUsers.map((u) => ({ value: `user:${u.id}`, label: u.username }))
+					]}
+				/>
 			{/if}
 
 			<div class="flex items-center rounded-xl bg-neutral-950 border border-neutral-800 p-0.5 text-[11px] font-semibold">

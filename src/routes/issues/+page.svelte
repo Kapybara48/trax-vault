@@ -33,6 +33,7 @@
 		RefreshCw
 	} from '@lucide/svelte';
 	import CustomCheckbox from '$lib/components/CustomCheckbox.svelte';
+	import CustomSelect from '$lib/components/CustomSelect.svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { alertAction } from '$lib/services/dialog.svelte.js';
 
@@ -781,53 +782,53 @@
 			<!-- Filter Selects -->
 			<div class="flex flex-wrap items-center gap-2">
 				<!-- Censorship Filter -->
-				<select
+				<CustomSelect
 					bind:value={localCensorship}
-					class="rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs text-neutral-200 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-				>
-					<option value="all">All Censorship</option>
-					<option value="censored">Censored Only</option>
-					<option value="explicit">Explicit Only</option>
-					<option value="clean_original">Clean Original</option>
-				</select>
+					options={[
+						{ value: 'all', label: 'All Censorship' },
+						{ value: 'censored', label: 'Censored Only' },
+						{ value: 'explicit', label: 'Explicit Only' },
+						{ value: 'clean_original', label: 'Clean Original' }
+					]}
+				/>
 
 				<!-- Lyrics Filter -->
-				<select
+				<CustomSelect
 					bind:value={localLyrics}
-					class="rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs text-neutral-200 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-				>
-					<option value="all">All Lyrics</option>
-					<option value="missing">Missing Lyrics</option>
-					<option value="censored_lrc">Censored .LRC</option>
-					<option value="unsynced_lrc">Unsynced .LRC</option>
-					<option value="plain_txt">Plain TXT</option>
-					<option value="synced_lrc">Synced .LRC</option>
-					<option value="instrumental">Instrumental</option>
-				</select>
+					options={[
+						{ value: 'all', label: 'All Lyrics' },
+						{ value: 'missing', label: 'Missing Lyrics' },
+						{ value: 'censored_lrc', label: 'Censored .LRC' },
+						{ value: 'unsynced_lrc', label: 'Unsynced .LRC' },
+						{ value: 'plain_txt', label: 'Plain TXT' },
+						{ value: 'synced_lrc', label: 'Synced .LRC' },
+						{ value: 'instrumental', label: 'Instrumental' }
+					]}
+				/>
 
 				<!-- Quality Filter -->
-				<select
+				<CustomSelect
 					bind:value={localQuality}
-					class="rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs text-neutral-200 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-				>
-					<option value="all">All Qualities</option>
-					<option value="issues">Bad / Needs Upgrade</option>
-					<option value="good">Good</option>
-					<option value="perfect">Perfect</option>
-					<option value="acceptable">Acceptable</option>
-				</select>
+					options={[
+						{ value: 'all', label: 'All Qualities' },
+						{ value: 'issues', label: 'Bad / Needs Upgrade' },
+						{ value: 'good', label: 'Good' },
+						{ value: 'perfect', label: 'Perfect' },
+						{ value: 'acceptable', label: 'Acceptable' }
+					]}
+				/>
 
 				<!-- Format Filter -->
-				<select
+				<CustomSelect
 					bind:value={localFormat}
-					class="rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs text-neutral-200 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-				>
-					<option value="all">All Formats</option>
-					<option value="lossless">FLAC / Lossless</option>
-					<option value="mp3">MP3 Any Bitrate</option>
-					<option value="MP3_320">MP3 320kbps</option>
-					<option value="MP3_128">MP3 128kbps (Bad)</option>
-				</select>
+					options={[
+						{ value: 'all', label: 'All Formats' },
+						{ value: 'lossless', label: 'FLAC / Lossless' },
+						{ value: 'mp3', label: 'MP3 Any Bitrate' },
+						{ value: 'MP3_320', label: 'MP3 320kbps' },
+						{ value: 'MP3_128', label: 'MP3 128kbps (Bad)' }
+					]}
+				/>
 
 				{#if localSearch || localCensorship !== 'all' || localLyrics !== 'all' || localQuality !== 'all' || localFormat !== 'all'}
 					<button
@@ -930,52 +931,44 @@
 						<!-- Line 2: Direct Choice Selectors + Quick Verify -->
 						<div class="flex flex-wrap items-center gap-2 pl-8 sm:pl-13">
 							<!-- Format Dropdown -->
-							<select
+							<CustomSelect
+								size="xs"
 								value={track.format}
-								onchange={(e) => quickFix(track.id, { format: e.currentTarget.value as AudioFormat })}
-								class="rounded-lg border px-2 py-1 text-xs font-semibold uppercase {getFormatBadgeClass(track.format)} focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
+								onchange={(val) => quickFix(track.id, { format: String(val) as AudioFormat })}
+								class="font-semibold uppercase {getFormatBadgeClass(track.format)}"
 								title="Change Format"
-							>
-								{#each FORMAT_OPTIONS as opt}
-									<option value={opt.value} class="bg-neutral-900 text-neutral-200">{opt.label}</option>
-								{/each}
-							</select>
+								options={FORMAT_OPTIONS}
+							/>
 
 							<!-- Quality Dropdown -->
-							<select
+							<CustomSelect
+								size="xs"
 								value={track.quality_rating}
-								onchange={(e) => quickFix(track.id, { quality_rating: e.currentTarget.value as QualityRating })}
-								class="rounded-lg border px-2 py-1 text-xs font-medium {QUALITY_OPTIONS.find(q => q.value === track.quality_rating)?.color} focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
+								onchange={(val) => quickFix(track.id, { quality_rating: String(val) as QualityRating })}
+								class="font-medium {QUALITY_OPTIONS.find(q => q.value === track.quality_rating)?.color}"
 								title="Change Quality"
-							>
-								{#each QUALITY_OPTIONS as q}
-									<option value={q.value} class="bg-neutral-900 text-neutral-200">{q.label}</option>
-								{/each}
-							</select>
+								options={QUALITY_OPTIONS}
+							/>
 
 							<!-- Censorship Dropdown -->
-							<select
+							<CustomSelect
+								size="xs"
 								value={track.censorship}
-								onchange={(e) => quickFix(track.id, { censorship: e.currentTarget.value as CensorshipStatus })}
-								class="rounded-lg border px-2 py-1 text-xs font-medium {CENSORSHIP_OPTIONS.find(c => c.value === track.censorship)?.color} focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
+								onchange={(val) => quickFix(track.id, { censorship: String(val) as CensorshipStatus })}
+								class="font-medium {CENSORSHIP_OPTIONS.find(c => c.value === track.censorship)?.color}"
 								title="Change Censorship"
-							>
-								{#each CENSORSHIP_OPTIONS as c}
-									<option value={c.value} class="bg-neutral-900 text-neutral-200">{c.label}</option>
-								{/each}
-							</select>
+								options={CENSORSHIP_OPTIONS}
+							/>
 
 							<!-- Lyrics Dropdown -->
-							<select
+							<CustomSelect
+								size="xs"
 								value={track.lyrics}
-								onchange={(e) => quickFix(track.id, { lyrics: e.currentTarget.value as LyricsStatus })}
-								class="rounded-lg border px-2 py-1 text-xs font-medium {LYRICS_OPTIONS.find(l => l.value === track.lyrics)?.color} focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
+								onchange={(val) => quickFix(track.id, { lyrics: String(val) as LyricsStatus })}
+								class="font-medium {LYRICS_OPTIONS.find(l => l.value === track.lyrics)?.color}"
 								title="Change Lyrics"
-							>
-								{#each LYRICS_OPTIONS as l}
-									<option value={l.value} class="bg-neutral-900 text-neutral-200">{l.label}</option>
-								{/each}
-							</select>
+								options={LYRICS_OPTIONS}
+							/>
 
 							<!-- Make LRC Button -->
 							<a
