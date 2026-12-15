@@ -34,9 +34,12 @@ ENV NODE_ENV=production \
     NODE_OPTIONS="--no-network-family-autoselection" \
     APP_VERSION=${APP_VERSION}
 
-# Install runtime dependencies for yt-dlp FLAC extraction (ffmpeg + python3 + yt-dlp)
+# Copy slim static ffmpeg & ffprobe binaries in separate small layers (avoids bloated apt ffmpeg layer)
+COPY --from=mwader/static-ffmpeg:7.1 /ffmpeg /usr/local/bin/ffmpeg
+COPY --from=mwader/static-ffmpeg:7.1 /ffprobe /usr/local/bin/ffprobe
+
+# Install python3 + yt-dlp in a small separate layer
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ffmpeg \
     python3 \
     curl \
     ca-certificates \
