@@ -111,7 +111,7 @@
 					data-sveltekit-preload-data="off"
 					class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-medium transition {currentPath.startsWith('/player') ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shadow-sm' : 'text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200'}"
 				>
-					<Disc3 class="h-4 w-4 text-emerald-400" />
+					<Disc3 class="h-4 w-4" />
 					<span>Player</span>
 				</a>
 
@@ -119,7 +119,7 @@
 					href="/stats"
 					class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-medium transition {currentPath.startsWith('/stats') ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shadow-sm' : 'text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200'}"
 				>
-					<BarChart3 class="h-4 w-4 text-emerald-400" />
+					<BarChart3 class="h-4 w-4" />
 					<span>Stats</span>
 				</a>
 
@@ -128,7 +128,7 @@
 						href="/requests"
 						class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-medium transition {currentPath.startsWith('/requests') ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shadow-sm' : 'text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200'}"
 					>
-						<Inbox class="h-4 w-4 text-emerald-400" />
+						<Inbox class="h-4 w-4" />
 						<span>Requests</span>
 						{#if isAdmin && pendingRequestsCount > 0}
 							<span class="ml-0.5 inline-flex items-center justify-center rounded-full bg-emerald-500/20 px-1.5 py-0.2 text-[11px] font-semibold text-emerald-300 border border-emerald-500/40">
@@ -143,13 +143,8 @@
 						href="/issues"
 						class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-medium transition {currentPath.startsWith('/issues') ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shadow-sm' : 'text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200'}"
 					>
-						<TriangleAlert class="h-4 w-4 {issuesCount > 0 ? 'text-amber-400' : 'text-neutral-400'}" />
+						<TriangleAlert class="h-4 w-4" />
 						<span>Fixer</span>
-						{#if issuesCount > 0}
-							<span class="ml-0.5 inline-flex items-center justify-center rounded-full bg-amber-500/20 px-1.5 py-0.2 text-[11px] font-semibold text-amber-300 border border-amber-500/40">
-								{issuesCount}
-							</span>
-						{/if}
 					</a>
 
 					<a
@@ -165,7 +160,7 @@
 						data-sveltekit-preload-data="hover"
 						class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-medium transition {currentPath.startsWith('/scan') ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shadow-sm' : 'text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200'}"
 					>
-						<FolderSync class="h-4 w-4 text-emerald-400" />
+						<FolderSync class="h-4 w-4" />
 						<span>Scan</span>
 					</a>
 
@@ -173,7 +168,7 @@
 						href="/tagger"
 						class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-medium transition {currentPath.startsWith('/tagger') ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shadow-sm' : 'text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200'}"
 					>
-						<Tag class="h-4 w-4 text-emerald-400" />
+						<Tag class="h-4 w-4" />
 						<span>Tagger</span>
 					</a>
 				{/if}
@@ -228,16 +223,9 @@
 
 			<a
 				href="/issues"
-				class="flex flex-col items-center gap-0.5 py-1 text-[9px] xs:text-[10px] font-medium relative transition {currentPath.startsWith('/issues') ? 'text-emerald-400 font-semibold' : 'text-neutral-400 hover:text-neutral-200'}"
+				class="flex flex-col items-center gap-0.5 py-1 text-[9px] xs:text-[10px] font-medium transition {currentPath.startsWith('/issues') ? 'text-emerald-400 font-semibold' : 'text-neutral-400 hover:text-neutral-200'}"
 			>
-				<div class="relative">
-					<TriangleAlert class="h-4 w-4 {issuesCount > 0 ? 'text-amber-400' : ''}" />
-					{#if issuesCount > 0}
-						<span class="absolute -top-1 -right-2 rounded-full bg-amber-500 text-black px-1 text-[8px] font-bold leading-none">
-							{issuesCount}
-						</span>
-					{/if}
-				</div>
+				<TriangleAlert class="h-4 w-4" />
 				<span class="truncate w-full block">Fixer</span>
 			</a>
 
