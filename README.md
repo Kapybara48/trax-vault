@@ -1,4 +1,4 @@
-# 💽 Trax Vault
+# Trax Vault
 
 [![License: Unlicense](https://img.shields.io/badge/license-Unlicense-blue.svg)](LICENSE.md)
 
@@ -13,7 +13,7 @@
 
 ---
 
-## 🚀 Quick Start (Docker Compose)
+## Quick Start (Docker Compose)
 
 Container images are published to Forgejo Container Registry at `forgejo.kapyhub.cz/vibe-development/trax-vault:latest`.
 
@@ -56,7 +56,7 @@ docker compose pull && docker compose up -d
 
 ---
 
-## ⚙️ Environment Variables
+## Environment Variables
 
 | Variable | Default | Required | Description |
 | :--- | :--- | :---: | :--- |
@@ -76,7 +76,7 @@ docker compose pull && docker compose up -d
 
 ---
 
-## 📱 Mobile & Subsonic Clients
+## Mobile & Subsonic Clients
 
 - **Native Android App:** Signed APKs are published under Forgejo Releases (`android/`). Supports streaming, offline downloads with Wi-Fi/cellular bitrate rules, offline mode, live device sync, and synced lyrics.
 - **Subsonic / OpenSubsonic Clients** *(Symfonium, Feishin, DSub, Ultrasonic)*:
@@ -85,7 +85,7 @@ docker compose pull && docker compose up -d
 
 ---
 
-## 🛠️ Local Development
+## Local Development
 
 Requires **Node.js 22+** and **npm 10+**.
 
@@ -105,7 +105,7 @@ PORT=3000 DATA_DIR=./data MUSIC_DIR=/path/to/your/music ORIGIN=http://localhost:
 
 ---
 
-## 🗄️ Tech Stack
+## Tech Stack
 
 - **Web:** SvelteKit 5 (Runes), TypeScript, Tailwind CSS 4, `@lucide/svelte`
 - **Android:** Kotlin, Jetpack Compose, Media3 / ExoPlayer
@@ -114,6 +114,6 @@ PORT=3000 DATA_DIR=./data MUSIC_DIR=/path/to/your/music ORIGIN=http://localhost:
 
 ---
 
-## 📄 License
+## License
 
 Released into the public domain under **The Unlicense**. See [LICENSE.md](LICENSE.md).
