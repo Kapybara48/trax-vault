@@ -2,7 +2,7 @@ import { redirect, fail } from '@sveltejs/kit';
 import type { PageServerLoad, Actions } from './$types.js';
 import { getUserById, changePassword, verifyPassword, getAllUsers, isRegistrationDisabled } from '$lib/server/auth.js';
 import { persistUserSubsonicSecret } from '$lib/server/subsonic/crypto.js';
-import { db, getSystemMetadata } from '$lib/server/db.js';
+import { db, getSystemMetadata, isRequestsEnabled, isRequestsDisabledByEnv } from '$lib/server/db.js';
 import { APP_VERSION, CURRENT_SCHEMA_VERSION, MIN_COMPATIBLE_VERSION } from '$lib/version.js';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
@@ -37,6 +37,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		serverBaseUrl,
 		authDisabled: locals.authDisabled,
 		registrationDisabled,
+		requestsEnabled: isRequestsEnabled(),
+		requestsDisabledByEnv: isRequestsDisabledByEnv(),
 		users: allUsers,
 		versionInfo: {
 			appVersion: APP_VERSION,

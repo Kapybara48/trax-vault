@@ -15,17 +15,22 @@
 		ExternalLink,
 		Mic,
 		ListMusic,
-		BarChart3
+		BarChart3,
+		Inbox
 	} from '@lucide/svelte';
 
 	interface Props {
 		issuesCount?: number;
+		requestsEnabled?: boolean;
+		pendingRequestsCount?: number;
 		user?: { id: number; username: string; role: string } | null;
 		authDisabled?: boolean;
 	}
 
 	let {
 		issuesCount = 0,
+		requestsEnabled = true,
+		pendingRequestsCount = 0,
 		user = null,
 		authDisabled = false
 	}: Props = $props();
@@ -117,6 +122,21 @@
 					<BarChart3 class="h-4 w-4 text-emerald-400" />
 					<span>Stats</span>
 				</a>
+
+				{#if requestsEnabled}
+					<a
+						href="/requests"
+						class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-medium transition {currentPath.startsWith('/requests') ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shadow-sm' : 'text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200'}"
+					>
+						<Inbox class="h-4 w-4 text-emerald-400" />
+						<span>Requests</span>
+						{#if isAdmin && pendingRequestsCount > 0}
+							<span class="ml-0.5 inline-flex items-center justify-center rounded-full bg-emerald-500/20 px-1.5 py-0.2 text-[11px] font-semibold text-emerald-300 border border-emerald-500/40">
+								{pendingRequestsCount}
+							</span>
+						{/if}
+					</a>
+				{/if}
 
 				{#if isAdmin}
 					<a
@@ -255,7 +275,7 @@
 			</a>
 		</div>
 	{:else}
-		<div class="grid grid-cols-4 md:hidden border-t border-neutral-800/80 px-2 py-1 bg-neutral-950 text-center select-none">
+		<div class="grid {requestsEnabled ? 'grid-cols-5' : 'grid-cols-4'} md:hidden border-t border-neutral-800/80 px-2 py-1 bg-neutral-950 text-center select-none">
 			<a
 				href="/player"
 				data-sveltekit-preload-data="off"
@@ -271,6 +291,15 @@
 				<BarChart3 class="h-4 w-4 {currentPath.startsWith('/stats') ? 'text-emerald-400' : ''}" />
 				<span>Stats</span>
 			</a>
+			{#if requestsEnabled}
+				<a
+					href="/requests"
+					class="flex flex-col items-center gap-0.5 py-1 text-[10px] font-medium transition {currentPath.startsWith('/requests') ? 'text-emerald-400 font-semibold' : 'text-neutral-400 hover:text-neutral-200'}"
+				>
+					<Inbox class="h-4 w-4 {currentPath.startsWith('/requests') ? 'text-emerald-400' : ''}" />
+					<span>Requests</span>
+				</a>
+			{/if}
 			<a
 				href="/settings"
 				class="flex flex-col items-center gap-0.5 py-1 text-[10px] font-medium transition {currentPath.startsWith('/settings') ? 'text-emerald-400 font-semibold' : 'text-neutral-400 hover:text-neutral-200'}"

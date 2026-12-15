@@ -59,6 +59,8 @@ function isNonAdminAllowedApi(path: string, method: string): boolean {
 		path.startsWith('/api/playlists/') ||
 		(path === '/api/stats/listening' && m === 'POST') ||
 		(path === '/api/stats/me' && isReadOnly) ||
+		path === '/api/requests' ||
+		(/^\/api\/requests\/\d+$/.test(path) && m === 'DELETE') ||
 		(/^\/api\/tracks\/\d+\/report-lyrics$/.test(path) && m === 'POST') ||
 		(path === '/api/apk' && isReadOnly)
 	) {
@@ -173,6 +175,8 @@ export async function handle({
 					path.startsWith('/player/') ||
 					path === '/stats' ||
 					path.startsWith('/stats/') ||
+					path === '/requests' ||
+					path.startsWith('/requests/') ||
 					path === '/settings' ||
 					path.startsWith('/settings/');
 				if (!isAllowedPage) {

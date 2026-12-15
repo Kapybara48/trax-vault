@@ -32,13 +32,11 @@
 		ListMusic,
 		Filter,
 		Trash2,
-		Upload,
-		Download
+		Upload
 	} from '@lucide/svelte';
 	import CustomCheckbox from '$lib/components/CustomCheckbox.svelte';
 	import CustomSelect from '$lib/components/CustomSelect.svelte';
 	import MergeAlbumsModal from '$lib/components/MergeAlbumsModal.svelte';
-	import YtDlpModal from '$lib/components/YtDlpModal.svelte';
 	import QuickUploadModal from '$lib/components/QuickUploadModal.svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { player } from '$lib/services/player.svelte.js';
@@ -51,7 +49,6 @@
 	let selectedCensorship = $state(data.activeCensorship || 'all');
 	let selectedLyrics = $state(data.activeLyrics || 'all');
 	let currentView = $state<'albums' | 'tracks'>(data.activeView || 'albums');
-	let showYtDlpModal = $state(false);
 	let showUploadModal = $state(false);
 
 	let selectedAlbumIds = $state<number[]>([]);
@@ -326,16 +323,6 @@
 				>
 					<Upload class="h-3.5 w-3.5 text-emerald-400" />
 					<span>Upload</span>
-				</button>
-
-				<button
-					type="button"
-					onclick={() => (showYtDlpModal = true)}
-					class="flex items-center gap-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition cursor-pointer shrink-0"
-					title="Download FLAC music with yt-dlp"
-				>
-					<Download class="h-3.5 w-3.5" />
-					<span>yt-dlp</span>
 				</button>
 
 				<a
@@ -802,6 +789,5 @@
 		}}
 	/>
 
-	<YtDlpModal bind:open={showYtDlpModal} />
 	<QuickUploadModal bind:open={showUploadModal} />
 </div>

@@ -86,6 +86,8 @@
 	{#if !isAuthPage}
 		<Navbar
 			issuesCount={data.stats?.total_needs_attention || 0}
+			requestsEnabled={data.requestsEnabled ?? true}
+			pendingRequestsCount={data.pendingRequestsCount || 0}
 			user={data.user}
 			authDisabled={data.authDisabled}
 		/>

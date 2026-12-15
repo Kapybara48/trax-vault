@@ -38,6 +38,7 @@
 	import { confirmAction, alertAction } from '$lib/services/dialog.svelte.js';
 	import { offlineStorage } from '$lib/services/offline.svelte.js';
 	import CustomSelect from '$lib/components/CustomSelect.svelte';
+	import { invalidateAll } from '$app/navigation';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
@@ -45,6 +46,34 @@
 	let activeTab = $state<'users' | 'account' | 'subsonic' | 'system'>(
 		data.account?.role === 'admin' ? 'users' : 'account'
 	);
+
+	// Music Requests feature toggle state
+	let requestsEnabled = $state<boolean>(data.requestsEnabled ?? true);
+	let togglingRequests = $state(false);
+	$effect(() => {
+		requestsEnabled = data.requestsEnabled ?? true;
+	});
+
+	async function toggleRequestsFeature(nextVal: boolean) {
+		if (togglingRequests || data.requestsDisabledByEnv) return;
+		togglingRequests = true;
+		try {
+			const res = await fetch('/api/settings/requests', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ enabled: nextVal })
+			});
+			const resData = await res.json();
+			if (res.ok) {
+				requestsEnabled = Boolean(resData.enabled);
+				await invalidateAll();
+			} else {
+				await alertAction(resData.error || 'Failed to update Requests setting', 'Error');
+			}
+		} finally {
+			togglingRequests = false;
+		}
+	}
 
 	// Account Password Change State
 	let currentPassword = $state('');
@@ -1515,6 +1544,32 @@
 								]}
 							/>
 						</div>
+
+						<!-- Music Requests Tab Toggle (Admin) -->
+						{#if data.account?.role === 'admin' || data.authDisabled}
+							<div class="p-4 rounded-lg bg-neutral-950/60 border border-neutral-800/70 flex flex-wrap items-center justify-between gap-4">
+								<div class="space-y-0.5">
+									<div class="text-xs font-semibold text-white">Music Requests Tab</div>
+									<div class="text-[11px] text-neutral-400 max-w-xl leading-relaxed">
+										{#if data.requestsDisabledByEnv}
+											Locked off via <code class="text-amber-300">DISABLE_REQUESTS=true</code> environment variable.
+										{:else}
+											Allow users and admins to submit song/album requests with reference URLs in the Requests tab.
+										{/if}
+									</div>
+								</div>
+								<label class="inline-flex items-center cursor-pointer shrink-0 {data.requestsDisabledByEnv ? 'opacity-50 cursor-not-allowed' : ''}">
+									<input
+										type="checkbox"
+										checked={requestsEnabled}
+										disabled={togglingRequests || data.requestsDisabledByEnv}
+										onchange={(e) => toggleRequestsFeature(e.currentTarget.checked)}
+										class="sr-only peer"
+									/>
+									<div class="w-10 h-5 bg-neutral-800 border border-neutral-700 rounded-full peer peer-checked:bg-emerald-500 peer-checked:border-emerald-400 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:bg-white after:rounded-full after:transition-all peer-checked:after:translate-x-5"></div>
+								</label>
+							</div>
+						{/if}
 					</div>
 				</div>
 			{/if}

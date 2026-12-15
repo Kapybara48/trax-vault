@@ -31,15 +31,18 @@
 		FolderSync,
 		Upload,
 		RefreshCw,
-		Image as ImageIcon
+		Image as ImageIcon,
+		Download
 	} from '@lucide/svelte';
 	import CoverCropModal from '$lib/components/CoverCropModal.svelte';
+	import YtDlpModal from '$lib/components/YtDlpModal.svelte';
 	import { goto } from '$app/navigation';
 	import CustomToggle from '$lib/components/CustomToggle.svelte';
 	import CustomSelect from '$lib/components/CustomSelect.svelte';
 
 	type ActiveTab = 'musicbrainz' | 'manual';
 	let activeTab = $state<ActiveTab>('musicbrainz');
+	let showYtDlpModal = $state(false);
 
 	// --- MusicBrainz Search State ---
 	let mbQuery = $state('');
@@ -373,10 +376,19 @@
 		<button
 			type="button"
 			onclick={() => (activeTab = 'manual')}
-			class="flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition {activeTab === 'manual' ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30' : 'text-neutral-400 hover:text-white'}"
+			class="flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition cursor-pointer {activeTab === 'manual' ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30' : 'text-neutral-400 hover:text-white'}"
 		>
 			<Disc class="h-4 w-4" />
 			Add Manually / Paste Tracklist
+		</button>
+
+		<button
+			type="button"
+			onclick={() => (showYtDlpModal = true)}
+			class="flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold text-emerald-300 hover:text-white hover:bg-neutral-800 transition cursor-pointer"
+		>
+			<Download class="h-4 w-4 text-emerald-400" />
+			Download via yt-dlp (FLAC)
 		</button>
 	</div>
 
@@ -863,3 +875,5 @@
 		handleCoverUpload(croppedFile);
 	}}
 />
+
+<YtDlpModal bind:open={showYtDlpModal} />

@@ -15,9 +15,10 @@
 
 	interface Props {
 		open: boolean;
+		initialUrl?: string;
 	}
 
-	let { open = $bindable(false) }: Props = $props();
+	let { open = $bindable(false), initialUrl = '' }: Props = $props();
 
 	const WARNING_STORAGE_KEY = 'traxvault_ytdlp_warning_accepted';
 	const FILE_PATTERN_KEY = 'traxvault_ytdlp_file_pattern';
@@ -61,6 +62,9 @@
 			if (savedFile) {
 				filePattern = savedFile;
 				filePresetSelect = FILE_PRESETS.some((p) => p.value === savedFile) ? savedFile : 'custom';
+			}
+			if (initialUrl && initialUrl.trim() && !url.trim()) {
+				url = initialUrl.trim();
 			}
 		}
 	});

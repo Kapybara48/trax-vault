@@ -237,6 +237,24 @@ db.exec(`
 		value TEXT NOT NULL,
 		updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 	);
+
+	CREATE TABLE IF NOT EXISTS music_requests (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id INTEGER NOT NULL,
+		username TEXT NOT NULL,
+		request_type TEXT NOT NULL DEFAULT 'song',
+		title TEXT NOT NULL,
+		artist TEXT NOT NULL DEFAULT '',
+		url TEXT,
+		notes TEXT,
+		status TEXT NOT NULL DEFAULT 'pending',
+		admin_note TEXT,
+		created_at TEXT NOT NULL DEFAULT (datetime('now')),
+		updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+		FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_music_requests_status ON music_requests(status, created_at DESC);
 `);
 
 // Idempotent column migrations for existing databases
@@ -3757,6 +3775,132 @@ export function getUserListeningStats(
 		recentPlays
 	};
 }
+
+// =============================================================================
+// Music Requests Feature Flag & CRUD
+// =============================================================================
+
+export type MusicRequestStatus = 'pending' | 'approved' | 'completed' | 'rejected';
+export type MusicRequestType = 'song' | 'album';
+
+export interface MusicRequest {
+	id: number;
+	user_id: number;
+	username: string;
+	request_type: MusicRequestType;
+	title: string;
+	artist: string;
+	url: string | null;
+	notes: string | null;
+	status: MusicRequestStatus;
+	admin_note: string | null;
+	created_at: string;
+	updated_at: string;
+}
+
+export function isRequestsDisabledByEnv(): boolean {
+	const val = process.env.DISABLE_REQUESTS;
+	return val === 'true' || val === '1';
+}
+
+export function isRequestsEnabled(): boolean {
+	if (isRequestsDisabledByEnv()) return false;
+	const row = db
+		.prepare(`SELECT value FROM system_metadata WHERE key = 'requests_enabled'`)
+		.get() as { value: string } | undefined;
+	if (!row) return true; // Enabled by default unless disabled via env or settings
+	return row.value !== 'false' && row.value !== '0';
+}
+
+export function setRequestsEnabled(enabled: boolean): void {
+	db.prepare(
+		`INSERT INTO system_metadata (key, value, updated_at)
+		 VALUES ('requests_enabled', ?, datetime('now'))
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`
+	).run(enabled ? 'true' : 'false');
+}
+
+export function getMusicRequests(statusFilter?: string): MusicRequest[] {
+	if (statusFilter && statusFilter !== 'all') {
+		return db
+			.prepare(
+				`SELECT * FROM music_requests
+				 WHERE status = ?
+				 ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 WHEN 'completed' THEN 2 ELSE 3 END,
+				          created_at DESC, id DESC`
+			)
+			.all(statusFilter) as MusicRequest[];
+	}
+	return db
+		.prepare(
+			`SELECT * FROM music_requests
+			 ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 WHEN 'completed' THEN 2 ELSE 3 END,
+			          created_at DESC, id DESC`
+		)
+		.all() as MusicRequest[];
+}
+
+export function getPendingRequestsCount(): number {
+	const row = db
+		.prepare(`SELECT COUNT(*) as cnt FROM music_requests WHERE status = 'pending'`)
+		.get() as { cnt: number } | undefined;
+	return row?.cnt || 0;
+}
+
+export function getMusicRequestById(id: number): MusicRequest | null {
+	return (
+		(db.prepare(`SELECT * FROM music_requests WHERE id = ?`).get(id) as MusicRequest | undefined) ||
+		null
+	);
+}
+
+export function createMusicRequest(input: {
+	userId: number;
+	username: string;
+	requestType: MusicRequestType;
+	title: string;
+	artist?: string;
+	url?: string | null;
+	notes?: string | null;
+}): MusicRequest {
+	const info = db
+		.prepare(
+			`INSERT INTO music_requests (user_id, username, request_type, title, artist, url, notes, status)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`
+		)
+		.run(
+			input.userId,
+			input.username,
+			input.requestType === 'album' ? 'album' : 'song',
+			input.title.trim(),
+			(input.artist || '').trim(),
+			input.url ? input.url.trim() : null,
+			input.notes ? input.notes.trim() : null
+		);
+	return getMusicRequestById(Number(info.lastInsertRowid))!;
+}
+
+export function updateMusicRequest(
+	id: number,
+	patch: { status?: MusicRequestStatus; adminNote?: string | null }
+): MusicRequest | null {
+	const existing = getMusicRequestById(id);
+	if (!existing) return null;
+	const nextStatus = patch.status ?? existing.status;
+	const nextAdminNote = patch.adminNote !== undefined ? patch.adminNote : existing.admin_note;
+	db.prepare(
+		`UPDATE music_requests
+		 SET status = ?, admin_note = ?, updated_at = datetime('now')
+		 WHERE id = ?`
+	).run(nextStatus, nextAdminNote, id);
+	return getMusicRequestById(id);
+}
+
+export function deleteMusicRequest(id: number): boolean {
+	const info = db.prepare(`DELETE FROM music_requests WHERE id = ?`).run(id);
+	return info.changes > 0;
+}
+
 
 
 
