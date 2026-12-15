@@ -46,6 +46,15 @@
 		options.find((o) => String(o.value) === String(value ?? '')) || null
 	);
 
+	function portal(node: HTMLElement) {
+		document.body.appendChild(node);
+		return {
+			destroy() {
+				node.remove();
+			}
+		};
+	}
+
 	function updatePosition() {
 		if (!buttonEl) return;
 		const rect = buttonEl.getBoundingClientRect();
@@ -210,12 +219,13 @@
 
 {#if open}
 	<div
+		use:portal
 		bind:this={menuEl}
 		role="listbox"
 		tabindex="-1"
 		style={menuStyle}
 		onkeydown={handleKeyDown}
-		class="rounded-xl border border-neutral-700/90 bg-neutral-900/95 backdrop-blur-xl shadow-2xl shadow-black/70 p-1 max-h-64 overflow-y-auto animate-in fade-in zoom-in-95 duration-100"
+		class="rounded-xl border border-neutral-700/90 bg-neutral-900/95 backdrop-blur-xl shadow-2xl shadow-black/70 p-1 max-h-64 overflow-y-auto"
 	>
 		{#each options as opt, idx (opt.value)}
 			{@const isSelected = String(opt.value) === String(value ?? '')}
