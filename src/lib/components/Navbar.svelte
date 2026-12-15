@@ -18,6 +18,7 @@
 		BarChart3,
 		Inbox
 	} from '@lucide/svelte';
+	import BrandLogo from '$lib/components/BrandLogo.svelte';
 
 	interface Props {
 		issuesCount?: number;
@@ -86,7 +87,7 @@
 		<div class="flex items-center gap-6">
 			<a href={isAdmin ? '/' : '/player'} class="flex items-center gap-2.5 transition hover:opacity-90">
 				<div class="flex h-9 w-9 items-center justify-center rounded-xl overflow-hidden shadow-lg shadow-emerald-500/20 border border-emerald-500/30 bg-neutral-900 shrink-0">
-					<img src="/favicon.svg" alt="Trax Vault Icon" class="h-full w-full object-cover" />
+					<BrandLogo class="h-full w-full" />
 				</div>
 				<div>
 					<span class="text-base sm:text-lg font-black tracking-wider text-white">TRAX<span class="text-emerald-400">VAULT</span></span>

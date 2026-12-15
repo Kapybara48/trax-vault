@@ -332,6 +332,31 @@ export const SCALE_PRESETS: Record<ScalePreset, { label: string; fontSize: strin
 	large: { label: 'Comfortable', fontSize: '17.5px' }
 };
 
+function updateFavicon(accentVars: Record<string, string>, surfaceVars: Record<string, string>) {
+	if (typeof document === 'undefined') return;
+	const a200 = accentVars['--tv-accent-200'];
+	const a300 = accentVars['--tv-accent-300'];
+	const a400 = accentVars['--tv-accent-400'];
+	const a500 = accentVars['--tv-accent-500'];
+	const a600 = accentVars['--tv-accent-600'];
+	const a700 = accentVars['--tv-accent-700'];
+	const a800 = accentVars['--tv-accent-800'];
+	const a900 = accentVars['--tv-accent-900'];
+	const a950 = accentVars['--tv-accent-950'];
+	const n950 = surfaceVars['--tv-neutral-950'];
+
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${a900}"/><stop offset="50%" stop-color="${a950}"/><stop offset="100%" stop-color="${n950}"/></linearGradient><linearGradient id="fg" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${a400}"/><stop offset="50%" stop-color="${a500}"/><stop offset="100%" stop-color="${a600}"/></linearGradient></defs><rect x="4" y="4" width="120" height="120" rx="30" fill="url(#bg)" stroke="${a500}" stroke-width="2.5" stroke-opacity="0.5"/><circle cx="64" cy="64" r="50" fill="${n950}" stroke="${a800}" stroke-width="2"/><circle cx="64" cy="64" r="44" fill="none" stroke="${a700}" stroke-width="1" stroke-opacity="0.5" stroke-dasharray="4,2"/><circle cx="64" cy="64" r="38" fill="none" stroke="${a600}" stroke-width="1.2" stroke-opacity="0.6"/><circle cx="64" cy="64" r="32" fill="none" stroke="${a700}" stroke-width="1" stroke-opacity="0.4" stroke-dasharray="6,3"/><circle cx="64" cy="64" r="25" fill="${a900}" stroke="${a400}" stroke-width="2.5"/><circle cx="64" cy="42" r="2" fill="${a300}"/><circle cx="86" cy="64" r="2" fill="${a300}"/><circle cx="64" cy="86" r="2" fill="${a300}"/><circle cx="42" cy="64" r="2" fill="${a300}"/><circle cx="64" cy="64" r="12" fill="url(#fg)" stroke="${a200}" stroke-width="1.5"/><circle cx="64" cy="64" r="4.5" fill="${a950}" stroke="${a300}" stroke-width="1"/><line x1="64" y1="53" x2="64" y2="47" stroke="${a400}" stroke-width="2.5" stroke-linecap="round"/><line x1="75" y1="64" x2="81" y2="64" stroke="${a400}" stroke-width="2.5" stroke-linecap="round"/><line x1="64" y1="75" x2="64" y2="81" stroke="${a400}" stroke-width="2.5" stroke-linecap="round"/><line x1="53" y1="64" x2="47" y2="64" stroke="${a400}" stroke-width="2.5" stroke-linecap="round"/></svg>`;
+
+	let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+	if (!link) {
+		link = document.createElement('link');
+		link.rel = 'icon';
+		link.type = 'image/svg+xml';
+		document.head.appendChild(link);
+	}
+	link.href = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 function applyToDom(cfg: ThemeConfig) {
 	if (typeof document === 'undefined') return;
 	const root = document.documentElement.style;
@@ -345,6 +370,7 @@ function applyToDom(cfg: ThemeConfig) {
 		root.setProperty(k, v);
 	}
 	root.setProperty('--tv-font-size', scale);
+	updateFavicon(accentVars, surfaceVars);
 }
 
 class ThemeStore {
