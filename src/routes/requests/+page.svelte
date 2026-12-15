@@ -91,9 +91,13 @@
 		return d.toLocaleDateString();
 	}
 
+	const hasAnyInput = $derived(
+		Boolean(title.trim() || artist.trim() || url.trim() || notes.trim())
+	);
+
 	async function submitRequest(e: SubmitEvent) {
 		e.preventDefault();
-		if (submitting || !title.trim()) return;
+		if (submitting || !hasAnyInput) return;
 		submitting = true;
 		formError = null;
 		formSuccess = null;
@@ -214,9 +218,8 @@
 		<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
 			<input
 				type="text"
-				required
 				bind:value={title}
-				placeholder={requestType === 'album' ? 'Album title *' : 'Song title *'}
+				placeholder={requestType === 'album' ? 'Album title' : 'Song title'}
 				class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3.5 py-2 text-xs sm:text-sm text-white placeholder-neutral-500 focus:border-emerald-500 focus:outline-none"
 			/>
 			<input
@@ -256,10 +259,11 @@
 			</div>
 		{/if}
 
-		<div class="flex justify-end">
+		<div class="flex items-center justify-between gap-3">
+			<span class="text-[11px] text-neutral-500">Fill in at least one field.</span>
 			<button
 				type="submit"
-				disabled={submitting || !title.trim()}
+				disabled={submitting || !hasAnyInput}
 				class="flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-5 py-2 text-xs font-bold text-white shadow-md shadow-emerald-600/20 transition cursor-pointer disabled:opacity-50"
 			>
 				{#if submitting}
@@ -331,9 +335,17 @@
 								{req.request_type}
 							</span>
 
-							<span class="text-sm font-bold text-white truncate">{req.title}</span>
+							{#if req.title}
+								<span class="text-sm font-bold text-white truncate">{req.title}</span>
+							{:else if req.artist}
+								<span class="text-sm font-bold text-white truncate">{req.artist}</span>
+							{:else if req.url}
+								<span class="text-sm font-bold text-emerald-300 truncate max-w-xs">{req.url}</span>
+							{:else if req.notes}
+								<span class="text-sm font-bold text-neutral-200 truncate max-w-xs">{req.notes}</span>
+							{/if}
 
-							{#if req.artist}
+							{#if req.title && req.artist}
 								<span class="text-xs text-neutral-400 truncate">by <strong class="text-neutral-200 font-semibold">{req.artist}</strong></span>
 							{/if}
 

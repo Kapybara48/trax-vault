@@ -45,8 +45,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		const notes = String(body?.notes || '').trim();
 		const requestType: MusicRequestType = body?.request_type === 'album' ? 'album' : 'song';
 
-		if (!title) {
-			return json({ error: 'Please enter a song or album title.' }, { status: 400 });
+		if (!title && !artist && !rawUrl && !notes) {
+			return json({ error: 'Please fill in at least one field (title, artist, URL, or notes).' }, { status: 400 });
 		}
 		if (title.length > 200 || artist.length > 200 || notes.length > 500 || rawUrl.length > 1000) {
 			return json({ error: 'Input exceeds maximum allowed length.' }, { status: 400 });
