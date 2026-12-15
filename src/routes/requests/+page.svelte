@@ -2,7 +2,6 @@
 	import { invalidateAll } from '$app/navigation';
 	import type { PageData } from './$types.js';
 	import type { MusicRequest, MusicRequestStatus, MusicRequestType } from '$lib/server/db.js';
-	import YtDlpModal from '$lib/components/YtDlpModal.svelte';
 	import {
 		Inbox,
 		Plus,
@@ -16,8 +15,8 @@
 		ThumbsUp,
 		Trash2,
 		Search,
-		Download,
-		Loader2
+		Loader2,
+		X
 	} from '@lucide/svelte';
 
 	let { data }: { data: PageData } = $props();
@@ -27,29 +26,63 @@
 		requests = [...data.requests];
 	});
 
-	// New request form state
-	let requestType = $state<MusicRequestType>('song');
-	let title = $state('');
-	let artist = $state('');
-	let url = $state('');
-	let notes = $state('');
-	let submitting = $state(false);
-	let formError = $state<string | null>(null);
-	let formSuccess = $state<string | null>(null);
+	interface DraftRow {
+		id: number;
+		title: string;
+		artist: string;
+		url: string;
+		notes: string;
+	}
+
+	let nextRowId = 1;
+	function createEmptyRow(): DraftRow {
+		return { id: nextRowId++, title: '', artist: '', url: '', notes: '' };
+	}
+
+	function rowHasContent(r: DraftRow): boolean {
+		return Boolean(r.title.trim() || r.artist.trim() || r.url.trim() || r.notes.trim());
+	}
+
+	// Separate multi-row forms for Songs and Albums
+	let songRows = $state<DraftRow[]>([createEmptyRow()]);
+	let albumRows = $state<DraftRow[]>([createEmptyRow()]);
+
+	let submittingSongs = $state(false);
+	let songError = $state<string | null>(null);
+	let songSuccess = $state<string | null>(null);
+
+	let submittingAlbums = $state(false);
+	let albumError = $state<string | null>(null);
+	let albumSuccess = $state<string | null>(null);
+
+	function ensureTrailingEmptyRow(type: MusicRequestType) {
+		const list = type === 'song' ? songRows : albumRows;
+		const last = list[list.length - 1];
+		if (!last || rowHasContent(last)) {
+			if (type === 'song') songRows = [...songRows, createEmptyRow()];
+			else albumRows = [...albumRows, createEmptyRow()];
+		}
+	}
+
+	function removeDraftRow(type: MusicRequestType, rowId: number) {
+		if (type === 'song') {
+			const next = songRows.filter((r) => r.id !== rowId);
+			songRows = next.length > 0 ? next : [createEmptyRow()];
+			ensureTrailingEmptyRow('song');
+		} else {
+			const next = albumRows.filter((r) => r.id !== rowId);
+			albumRows = next.length > 0 ? next : [createEmptyRow()];
+			ensureTrailingEmptyRow('album');
+		}
+	}
+
+	const filledSongRows = $derived(songRows.filter(rowHasContent));
+	const filledAlbumRows = $derived(albumRows.filter(rowHasContent));
 
 	// Filtering
 	let statusFilter = $state<'all' | MusicRequestStatus>('all');
 	let searchQuery = $state('');
 	let busyId = $state<number | null>(null);
-
-	// Admin 1-click yt-dlp integration
-	let showYtDlpModal = $state(false);
-	let ytDlpInitialUrl = $state('');
-
-	function openYtDlpForUrl(targetUrl: string) {
-		ytDlpInitialUrl = targetUrl;
-		showYtDlpModal = true;
-	}
 
 	const counts = $derived.by(() => {
 		let pending = 0;
@@ -74,6 +107,7 @@
 				r.title.toLowerCase().includes(q) ||
 				r.artist.toLowerCase().includes(q) ||
 				r.username.toLowerCase().includes(q) ||
+				(r.url && r.url.toLowerCase().includes(q)) ||
 				(r.notes && r.notes.toLowerCase().includes(q))
 			);
 		});
@@ -91,46 +125,68 @@
 		return d.toLocaleDateString();
 	}
 
-	const hasAnyInput = $derived(
-		Boolean(title.trim() || artist.trim() || url.trim() || notes.trim())
-	);
-
-	async function submitRequest(e: SubmitEvent) {
+	async function submitBatch(type: MusicRequestType, e: SubmitEvent) {
 		e.preventDefault();
-		if (submitting || !hasAnyInput) return;
-		submitting = true;
-		formError = null;
-		formSuccess = null;
+		const rows = type === 'song' ? filledSongRows : filledAlbumRows;
+		if (rows.length === 0) return;
+
+		if (type === 'song') {
+			if (submittingSongs) return;
+			submittingSongs = true;
+			songError = null;
+			songSuccess = null;
+		} else {
+			if (submittingAlbums) return;
+			submittingAlbums = true;
+			albumError = null;
+			albumSuccess = null;
+		}
 
 		try {
 			const res = await fetch('/api/requests', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
-					request_type: requestType,
-					title: title.trim(),
-					artist: artist.trim(),
-					url: url.trim(),
-					notes: notes.trim()
+					items: rows.map((r) => ({
+						request_type: type,
+						title: r.title.trim(),
+						artist: r.artist.trim(),
+						url: r.url.trim(),
+						notes: r.notes.trim()
+					}))
 				})
 			});
 			const resData = await res.json();
 			if (!res.ok) {
-				formError = resData.error || 'Failed to submit request';
+				if (type === 'song') songError = resData.error || 'Failed to submit song requests';
+				else albumError = resData.error || 'Failed to submit album requests';
 				return;
 			}
-			requests = [resData.request, ...requests];
-			title = '';
-			artist = '';
-			url = '';
-			notes = '';
-			formSuccess = 'Request submitted!';
-			setTimeout(() => (formSuccess = null), 3000);
+
+			const created: MusicRequest[] = Array.isArray(resData.requests)
+				? resData.requests
+				: resData.request
+					? [resData.request]
+					: [];
+
+			requests = [...created.reverse(), ...requests];
+
+			if (type === 'song') {
+				songRows = [createEmptyRow()];
+				songSuccess = `Submitted ${created.length} song request${created.length === 1 ? '' : 's'}!`;
+				setTimeout(() => (songSuccess = null), 3000);
+			} else {
+				albumRows = [createEmptyRow()];
+				albumSuccess = `Submitted ${created.length} album request${created.length === 1 ? '' : 's'}!`;
+				setTimeout(() => (albumSuccess = null), 3000);
+			}
 			await invalidateAll();
 		} catch (err: any) {
-			formError = err?.message || 'Network error';
+			if (type === 'song') songError = err?.message || 'Network error';
+			else albumError = err?.message || 'Network error';
 		} finally {
-			submitting = false;
+			if (type === 'song') submittingSongs = false;
+			else submittingAlbums = false;
 		}
 	}
 
@@ -170,115 +226,188 @@
 	<title>Requests &mdash; Trax Vault</title>
 </svelte:head>
 
-<div class="mx-auto max-w-5xl px-4 py-6 sm:px-6 space-y-5">
+<div class="mx-auto max-w-6xl px-4 py-6 sm:px-6 space-y-5">
 	<!-- Header -->
-	<div class="flex items-center justify-between gap-3">
-		<div class="flex items-center gap-2.5">
-			<div class="w-9 h-9 rounded-xl bg-emerald-950/80 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
-				<Inbox class="w-5 h-5" />
-			</div>
-			<div>
-				<h1 class="text-xl sm:text-2xl font-black text-white tracking-tight">Music Requests</h1>
-				<p class="text-xs text-neutral-400">Request songs or albums to be added to the Vault</p>
-			</div>
+	<div class="flex items-center gap-2.5">
+		<div class="w-9 h-9 rounded-xl bg-emerald-950/80 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+			<Inbox class="w-5 h-5" />
+		</div>
+		<div>
+			<h1 class="text-xl sm:text-2xl font-black text-white tracking-tight">Music Requests</h1>
+			<p class="text-xs text-neutral-400">Fill in at least one field per line — a new row appears automatically</p>
 		</div>
 	</div>
 
-	<!-- Submit Request Card -->
+	<!-- FORM 1: Request Songs -->
 	<form
-		onsubmit={submitRequest}
-		class="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4 sm:p-5 space-y-3.5 shadow-lg"
+		onsubmit={(e) => submitBatch('song', e)}
+		class="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4 space-y-3 shadow-lg"
 	>
-		<div class="flex flex-wrap items-center justify-between gap-2">
-			<span class="text-xs font-bold uppercase tracking-wider text-neutral-300">New Request</span>
-			<div class="flex items-center rounded-xl bg-neutral-950 border border-neutral-800 p-0.5 text-xs font-semibold">
-				<button
-					type="button"
-					onclick={() => (requestType = 'song')}
-					class="flex items-center gap-1.5 px-3 py-1 rounded-lg transition cursor-pointer {requestType === 'song'
-						? 'bg-emerald-600 text-white'
-						: 'text-neutral-400 hover:text-white'}"
-				>
-					<Music class="w-3.5 h-3.5" />
-					<span>Song</span>
-				</button>
-				<button
-					type="button"
-					onclick={() => (requestType = 'album')}
-					class="flex items-center gap-1.5 px-3 py-1 rounded-lg transition cursor-pointer {requestType === 'album'
-						? 'bg-emerald-600 text-white'
-						: 'text-neutral-400 hover:text-white'}"
-				>
-					<Disc3 class="w-3.5 h-3.5" />
-					<span>Album</span>
-				</button>
+		<div class="flex items-center justify-between gap-2">
+			<div class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sky-300">
+				<Music class="w-4 h-4" />
+				<span>Request Songs</span>
 			</div>
-		</div>
-
-		<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-			<input
-				type="text"
-				bind:value={title}
-				placeholder={requestType === 'album' ? 'Album title' : 'Song title'}
-				class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3.5 py-2 text-xs sm:text-sm text-white placeholder-neutral-500 focus:border-emerald-500 focus:outline-none"
-			/>
-			<input
-				type="text"
-				bind:value={artist}
-				placeholder="Artist name"
-				class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3.5 py-2 text-xs sm:text-sm text-white placeholder-neutral-500 focus:border-emerald-500 focus:outline-none"
-			/>
-		</div>
-
-		<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-			<div class="relative">
-				<Link2 class="w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-500" />
-				<input
-					type="url"
-					bind:value={url}
-					placeholder="Reference URL (YouTube, Spotify, MusicBrainz...)"
-					class="w-full rounded-xl border border-neutral-700 bg-neutral-950 pl-9 pr-3.5 py-2 text-xs sm:text-sm text-white placeholder-neutral-500 focus:border-emerald-500 focus:outline-none"
-				/>
-			</div>
-			<input
-				type="text"
-				bind:value={notes}
-				placeholder="Notes (optional, e.g. explicit version, deluxe edition)"
-				class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3.5 py-2 text-xs sm:text-sm text-white placeholder-neutral-500 focus:border-emerald-500 focus:outline-none"
-			/>
-		</div>
-
-		{#if formError}
-			<div class="rounded-xl bg-rose-950/60 border border-rose-500/40 px-3 py-2 text-xs text-rose-300">
-				{formError}
-			</div>
-		{/if}
-		{#if formSuccess}
-			<div class="rounded-xl bg-emerald-950/60 border border-emerald-500/40 px-3 py-2 text-xs text-emerald-300">
-				{formSuccess}
-			</div>
-		{/if}
-
-		<div class="flex items-center justify-between gap-3">
-			<span class="text-[11px] text-neutral-500">Fill in at least one field.</span>
 			<button
 				type="submit"
-				disabled={submitting || !hasAnyInput}
-				class="flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-5 py-2 text-xs font-bold text-white shadow-md shadow-emerald-600/20 transition cursor-pointer disabled:opacity-50"
+				disabled={submittingSongs || filledSongRows.length === 0}
+				class="flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-1.5 text-xs font-bold text-white shadow-md shadow-emerald-600/20 transition cursor-pointer disabled:opacity-40"
 			>
-				{#if submitting}
+				{#if submittingSongs}
 					<Loader2 class="w-3.5 h-3.5 animate-spin" />
 					<span>Submitting...</span>
 				{:else}
-					<Plus class="w-4 h-4" />
-					<span>Submit Request</span>
+					<Plus class="w-3.5 h-3.5" />
+					<span>Submit {filledSongRows.length > 0 ? `${filledSongRows.length} Song${filledSongRows.length === 1 ? '' : 's'}` : 'Songs'}</span>
 				{/if}
 			</button>
 		</div>
+
+		<div class="space-y-2">
+			{#each songRows as row, idx (row.id)}
+				<div class="grid grid-cols-1 md:grid-cols-[1.2fr_1fr_1.4fr_1fr_auto] gap-2 items-center">
+					<input
+						type="text"
+						bind:value={row.title}
+						oninput={() => ensureTrailingEmptyRow('song')}
+						placeholder="Song title"
+						class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:border-emerald-500 focus:outline-none"
+					/>
+					<input
+						type="text"
+						bind:value={row.artist}
+						oninput={() => ensureTrailingEmptyRow('song')}
+						placeholder="Artist"
+						class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:border-emerald-500 focus:outline-none"
+					/>
+					<div class="relative">
+						<Link2 class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-500" />
+						<input
+							type="url"
+							bind:value={row.url}
+							oninput={() => ensureTrailingEmptyRow('song')}
+							placeholder="Reference URL"
+							class="w-full rounded-xl border border-neutral-700 bg-neutral-950 pl-8 pr-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:border-emerald-500 focus:outline-none"
+						/>
+					</div>
+					<input
+						type="text"
+						bind:value={row.notes}
+						oninput={() => ensureTrailingEmptyRow('song')}
+						placeholder="Notes"
+						class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:border-emerald-500 focus:outline-none"
+					/>
+					<button
+						type="button"
+						onclick={() => removeDraftRow('song', row.id)}
+						disabled={songRows.length === 1 && !rowHasContent(row)}
+						class="p-1.5 rounded-lg text-neutral-500 hover:text-rose-400 hover:bg-neutral-800 transition cursor-pointer disabled:opacity-20 justify-self-end"
+						title="Remove line"
+					>
+						<X class="w-3.5 h-3.5" />
+					</button>
+				</div>
+			{/each}
+		</div>
+
+		{#if songError}
+			<div class="rounded-xl bg-rose-950/60 border border-rose-500/40 px-3 py-2 text-xs text-rose-300">
+				{songError}
+			</div>
+		{/if}
+		{#if songSuccess}
+			<div class="rounded-xl bg-emerald-950/60 border border-emerald-500/40 px-3 py-2 text-xs text-emerald-300">
+				{songSuccess}
+			</div>
+		{/if}
+	</form>
+
+	<!-- FORM 2: Request Albums -->
+	<form
+		onsubmit={(e) => submitBatch('album', e)}
+		class="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4 space-y-3 shadow-lg"
+	>
+		<div class="flex items-center justify-between gap-2">
+			<div class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-purple-300">
+				<Disc3 class="w-4 h-4" />
+				<span>Request Albums</span>
+			</div>
+			<button
+				type="submit"
+				disabled={submittingAlbums || filledAlbumRows.length === 0}
+				class="flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-1.5 text-xs font-bold text-white shadow-md shadow-emerald-600/20 transition cursor-pointer disabled:opacity-40"
+			>
+				{#if submittingAlbums}
+					<Loader2 class="w-3.5 h-3.5 animate-spin" />
+					<span>Submitting...</span>
+				{:else}
+					<Plus class="w-3.5 h-3.5" />
+					<span>Submit {filledAlbumRows.length > 0 ? `${filledAlbumRows.length} Album${filledAlbumRows.length === 1 ? '' : 's'}` : 'Albums'}</span>
+				{/if}
+			</button>
+		</div>
+
+		<div class="space-y-2">
+			{#each albumRows as row, idx (row.id)}
+				<div class="grid grid-cols-1 md:grid-cols-[1.2fr_1fr_1.4fr_1fr_auto] gap-2 items-center">
+					<input
+						type="text"
+						bind:value={row.title}
+						oninput={() => ensureTrailingEmptyRow('album')}
+						placeholder="Album title"
+						class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:border-emerald-500 focus:outline-none"
+					/>
+					<input
+						type="text"
+						bind:value={row.artist}
+						oninput={() => ensureTrailingEmptyRow('album')}
+						placeholder="Artist"
+						class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:border-emerald-500 focus:outline-none"
+					/>
+					<div class="relative">
+						<Link2 class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-500" />
+						<input
+							type="url"
+							bind:value={row.url}
+							oninput={() => ensureTrailingEmptyRow('album')}
+							placeholder="Reference URL"
+							class="w-full rounded-xl border border-neutral-700 bg-neutral-950 pl-8 pr-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:border-emerald-500 focus:outline-none"
+						/>
+					</div>
+					<input
+						type="text"
+						bind:value={row.notes}
+						oninput={() => ensureTrailingEmptyRow('album')}
+						placeholder="Notes"
+						class="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:border-emerald-500 focus:outline-none"
+					/>
+					<button
+						type="button"
+						onclick={() => removeDraftRow('album', row.id)}
+						disabled={albumRows.length === 1 && !rowHasContent(row)}
+						class="p-1.5 rounded-lg text-neutral-500 hover:text-rose-400 hover:bg-neutral-800 transition cursor-pointer disabled:opacity-20 justify-self-end"
+						title="Remove line"
+					>
+						<X class="w-3.5 h-3.5" />
+					</button>
+				</div>
+			{/each}
+		</div>
+
+		{#if albumError}
+			<div class="rounded-xl bg-rose-950/60 border border-rose-500/40 px-3 py-2 text-xs text-rose-300">
+				{albumError}
+			</div>
+		{/if}
+		{#if albumSuccess}
+			<div class="rounded-xl bg-emerald-950/60 border border-emerald-500/40 px-3 py-2 text-xs text-emerald-300">
+				{albumSuccess}
+			</div>
+		{/if}
 	</form>
 
 	<!-- Filter & Search Bar -->
-	<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+	<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
 		<div class="flex flex-wrap items-center gap-1.5 text-xs">
 			{#each [
 				{ key: 'all', label: `All (${counts.all})` },
@@ -315,7 +444,7 @@
 		<div class="rounded-2xl border border-dashed border-neutral-800 py-14 text-center space-y-1.5">
 			<Inbox class="w-9 h-9 text-neutral-600 mx-auto" />
 			<p class="text-sm font-semibold text-neutral-300">No requests yet</p>
-			<p class="text-xs text-neutral-500">Submit a song or album above to get started.</p>
+			<p class="text-xs text-neutral-500">Add songs or albums above to get started.</p>
 		</div>
 	{:else}
 		<div class="space-y-2.5">
@@ -395,18 +524,6 @@
 					<!-- Action Buttons -->
 					<div class="flex flex-wrap items-center gap-1.5 shrink-0">
 						{#if data.isAdmin}
-							{#if req.url}
-								<button
-									type="button"
-									onclick={() => openYtDlpForUrl(req.url!)}
-									class="inline-flex items-center gap-1 rounded-lg bg-emerald-950/70 hover:bg-emerald-900/70 border border-emerald-600/50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-300 transition cursor-pointer"
-									title="Download audio from this URL using yt-dlp"
-								>
-									<Download class="w-3.5 h-3.5" />
-									<span>yt-dlp</span>
-								</button>
-							{/if}
-
 							{#if req.status !== 'approved' && req.status !== 'completed'}
 								<button
 									type="button"
@@ -469,7 +586,3 @@
 		</div>
 	{/if}
 </div>
-
-{#if data.isAdmin}
-	<YtDlpModal bind:open={showYtDlpModal} initialUrl={ytDlpInitialUrl} />
-{/if}
