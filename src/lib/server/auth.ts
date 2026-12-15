@@ -273,16 +273,12 @@ export function changePassword(
 /**
  * Check if public registration is disabled via environment variables.
  * Defaults to false (public registration enabled).
- * Can be disabled by setting DISABLE_REGISTRATION=true, DISABLE_ACCOUNT_CREATION=true, or ALLOW_REGISTRATION=false.
+ * Can be disabled by setting DISABLE_REGISTRATION=true or DISABLE_ACCOUNT_CREATION=true.
  */
 export function isRegistrationDisabled(): boolean {
 	const disableEnv = process.env.DISABLE_REGISTRATION ?? process.env.DISABLE_ACCOUNT_CREATION;
 	if (disableEnv !== undefined) {
 		return disableEnv === 'true' || disableEnv === '1';
-	}
-	const allowEnv = process.env.ALLOW_REGISTRATION ?? process.env.ALLOW_ACCOUNT_CREATION;
-	if (allowEnv !== undefined) {
-		return allowEnv === 'false' || allowEnv === '0';
 	}
 	return false;
 }
