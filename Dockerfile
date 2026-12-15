@@ -34,10 +34,7 @@ ENV NODE_ENV=production \
     NODE_OPTIONS="--no-network-family-autoselection" \
     APP_VERSION=${APP_VERSION}
 
-# Copy slim static ffmpeg binary (audio extraction & FLAC conversion)
-COPY --from=mwader/static-ffmpeg:7.1 /ffmpeg /usr/local/bin/ffmpeg
-
-# Install standalone yt-dlp binary (no python3 runtime needed)
+# Install standalone yt-dlp binary (reuses bundled ffmpeg-static from node_modules)
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
     && ARCH=$(uname -m) \
     && if [ "$ARCH" = "aarch64" ]; then BIN="yt-dlp_linux_aarch64"; else BIN="yt-dlp_linux"; fi \

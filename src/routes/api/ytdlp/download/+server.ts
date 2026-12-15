@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types.js';
 import { getMusicDirectory, isPathWithin, invalidateScanCache } from '$lib/server/scanner.js';
+import { getFfmpegPath } from '$lib/server/transcoder.js';
 
 function isValidHttpUrl(raw: string): boolean {
 	try {
@@ -76,6 +77,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			? '%(playlist_index)02d - %(title)s.%(ext)s'
 			: '%(title)s.%(ext)s';
 
+	const ffmpegPath = getFfmpegPath();
 	const args = [
 		'-x',
 		'--audio-format',
@@ -87,6 +89,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		'--add-metadata',
 		'--newline',
 		'--no-colors',
+		...(ffmpegPath ? ['--ffmpeg-location', ffmpegPath] : []),
 		mode === 'playlist' ? '--yes-playlist' : '--no-playlist',
 		'-o',
 		path.join(destDir, outputPattern),
