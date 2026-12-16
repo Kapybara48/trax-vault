@@ -1,5 +1,29 @@
-export type AccentPreset = 'emerald' | 'cyan' | 'violet' | 'rose' | 'amber' | 'blue' | 'mono';
-export type SurfacePreset = 'obsidian' | 'oled' | 'midnight' | 'charcoal';
+export type AccentPreset =
+	| 'emerald'
+	| 'cyan'
+	| 'violet'
+	| 'rose'
+	| 'amber'
+	| 'blue'
+	| 'mono'
+	| 'tokyonight'
+	| 'mauve'
+	| 'dracula'
+	| 'frost'
+	| 'gruvbox'
+	| 'rosepine';
+export type SurfacePreset =
+	| 'obsidian'
+	| 'oled'
+	| 'midnight'
+	| 'charcoal'
+	| 'tokyonight'
+	| 'catppuccin'
+	| 'dracula'
+	| 'nord'
+	| 'gruvbox'
+	| 'rosepine'
+	| 'kanagawa';
 export type RadiusPreset = 'none' | 'sharp' | 'compact' | 'default' | 'soft';
 export type BlurPreset = 'full' | 'subtle' | 'none';
 export type ScalePreset = 'compact' | 'default' | 'large';
@@ -169,6 +193,126 @@ export const ACCENT_PRESETS: Record<
 			'--tv-accent2-600': '#737373',
 			'--tv-accent2-950': '#171717'
 		}
+	},
+	tokyonight: {
+		label: 'Tokyo Blue',
+		swatch: '#7aa2f7',
+		vars: {
+			'--tv-accent-200': '#c0d6ff',
+			'--tv-accent-300': '#9eceff',
+			'--tv-accent-400': '#7aa2f7',
+			'--tv-accent-500': '#5a87e8',
+			'--tv-accent-600': '#3d6ad6',
+			'--tv-accent-700': '#2f52b0',
+			'--tv-accent-800': '#26418a',
+			'--tv-accent-900': '#1f336b',
+			'--tv-accent-950': '#152145',
+			'--tv-accent2-300': '#d3b8ff',
+			'--tv-accent2-400': '#bb9af7',
+			'--tv-accent2-500': '#9d7cd8',
+			'--tv-accent2-600': '#7e5ec0',
+			'--tv-accent2-950': '#251a40'
+		}
+	},
+	mauve: {
+		label: 'Catppuccin Mauve',
+		swatch: '#cba6f7',
+		vars: {
+			'--tv-accent-200': '#ead8ff',
+			'--tv-accent-300': '#dbbfff',
+			'--tv-accent-400': '#cba6f7',
+			'--tv-accent-500': '#b487ee',
+			'--tv-accent-600': '#9866dc',
+			'--tv-accent-700': '#7c4dc0',
+			'--tv-accent-800': '#613c99',
+			'--tv-accent-900': '#492d75',
+			'--tv-accent-950': '#291a45',
+			'--tv-accent2-300': '#f9d6ee',
+			'--tv-accent2-400': '#f5c2e7',
+			'--tv-accent2-500': '#e69cd2',
+			'--tv-accent2-600': '#cc78b6',
+			'--tv-accent2-950': '#3d1d36'
+		}
+	},
+	dracula: {
+		label: 'Dracula Purple',
+		swatch: '#bd93f9',
+		vars: {
+			'--tv-accent-200': '#e2d1ff',
+			'--tv-accent-300': '#d0b4ff',
+			'--tv-accent-400': '#bd93f9',
+			'--tv-accent-500': '#a472f2',
+			'--tv-accent-600': '#8b54e0',
+			'--tv-accent-700': '#703ec0',
+			'--tv-accent-800': '#583099',
+			'--tv-accent-900': '#422473',
+			'--tv-accent-950': '#271545',
+			'--tv-accent2-300': '#ffa8dc',
+			'--tv-accent2-400': '#ff79c6',
+			'--tv-accent2-500': '#f056b0',
+			'--tv-accent2-600': '#d43c96',
+			'--tv-accent2-950': '#451232'
+		}
+	},
+	frost: {
+		label: 'Nord Frost',
+		swatch: '#88c0d0',
+		vars: {
+			'--tv-accent-200': '#cde6ed',
+			'--tv-accent-300': '#a8d4e0',
+			'--tv-accent-400': '#88c0d0',
+			'--tv-accent-500': '#6ca9bc',
+			'--tv-accent-600': '#528ea2',
+			'--tv-accent-700': '#427385',
+			'--tv-accent-800': '#355c6b',
+			'--tv-accent-900': '#2a4854',
+			'--tv-accent-950': '#1a2d36',
+			'--tv-accent2-300': '#a3bed9',
+			'--tv-accent2-400': '#81a1c1',
+			'--tv-accent2-500': '#5e81ac',
+			'--tv-accent2-600': '#4c6c94',
+			'--tv-accent2-950': '#1c2838'
+		}
+	},
+	gruvbox: {
+		label: 'Gruvbox Gold',
+		swatch: '#fabd2f',
+		vars: {
+			'--tv-accent-200': '#fde29b',
+			'--tv-accent-300': '#fcd066',
+			'--tv-accent-400': '#fabd2f',
+			'--tv-accent-500': '#e5a41e',
+			'--tv-accent-600': '#c78814',
+			'--tv-accent-700': '#a16b0e',
+			'--tv-accent-800': '#7d520b',
+			'--tv-accent-900': '#5e3d08',
+			'--tv-accent-950': '#382305',
+			'--tv-accent2-300': '#ffa866',
+			'--tv-accent2-400': '#fe8019',
+			'--tv-accent2-500': '#e06710',
+			'--tv-accent2-600': '#bd520b',
+			'--tv-accent2-950': '#3d1904'
+		}
+	},
+	rosepine: {
+		label: 'Rosé Pine',
+		swatch: '#ebbcba',
+		vars: {
+			'--tv-accent-200': '#f7dedd',
+			'--tv-accent-300': '#f1cdcb',
+			'--tv-accent-400': '#ebbcba',
+			'--tv-accent-500': '#d99e9b',
+			'--tv-accent-600': '#bf7d7a',
+			'--tv-accent-700': '#9c605d',
+			'--tv-accent-800': '#7a4947',
+			'--tv-accent-900': '#5c3634',
+			'--tv-accent-950': '#382020',
+			'--tv-accent2-300': '#d8c5f0',
+			'--tv-accent2-400': '#c4a7e7',
+			'--tv-accent2-500': '#a885d6',
+			'--tv-accent2-600': '#8966b8',
+			'--tv-accent2-950': '#2b1e3d'
+		}
 	}
 };
 
@@ -243,8 +387,138 @@ export const SURFACE_PRESETS: Record<
 			'--tv-neutral-900': '#1c1917',
 			'--tv-neutral-950': '#110f0d'
 		}
+	},
+	tokyonight: {
+		label: 'Tokyo Night',
+		swatch: '#1a1b26',
+		vars: {
+			'--tv-neutral-100': '#dce3ff',
+			'--tv-neutral-200': '#c0caf5',
+			'--tv-neutral-300': '#a9b1d6',
+			'--tv-neutral-400': '#787c99',
+			'--tv-neutral-500': '#565f89',
+			'--tv-neutral-600': '#414868',
+			'--tv-neutral-700': '#2f3549',
+			'--tv-neutral-800': '#24283b',
+			'--tv-neutral-900': '#1a1b26',
+			'--tv-neutral-950': '#13141c'
+		}
+	},
+	catppuccin: {
+		label: 'Catppuccin Mocha',
+		swatch: '#1e1e2e',
+		vars: {
+			'--tv-neutral-100': '#e2e8ff',
+			'--tv-neutral-200': '#cdd6f4',
+			'--tv-neutral-300': '#bac2de',
+			'--tv-neutral-400': '#a6adc8',
+			'--tv-neutral-500': '#7f849c',
+			'--tv-neutral-600': '#585b70',
+			'--tv-neutral-700': '#45475a',
+			'--tv-neutral-800': '#313244',
+			'--tv-neutral-900': '#1e1e2e',
+			'--tv-neutral-950': '#11111b'
+		}
+	},
+	dracula: {
+		label: 'Dracula',
+		swatch: '#282a36',
+		vars: {
+			'--tv-neutral-100': '#f8f8f2',
+			'--tv-neutral-200': '#e8e8e2',
+			'--tv-neutral-300': '#cbcce0',
+			'--tv-neutral-400': '#9ca2c2',
+			'--tv-neutral-500': '#6272a4',
+			'--tv-neutral-600': '#4d5370',
+			'--tv-neutral-700': '#44475a',
+			'--tv-neutral-800': '#343746',
+			'--tv-neutral-900': '#282a36',
+			'--tv-neutral-950': '#191a21'
+		}
+	},
+	nord: {
+		label: 'Nord',
+		swatch: '#2e3440',
+		vars: {
+			'--tv-neutral-100': '#eceff4',
+			'--tv-neutral-200': '#e5e9f0',
+			'--tv-neutral-300': '#d8dee9',
+			'--tv-neutral-400': '#9aa5b8',
+			'--tv-neutral-500': '#6b778d',
+			'--tv-neutral-600': '#4c566a',
+			'--tv-neutral-700': '#434c5e',
+			'--tv-neutral-800': '#3b4252',
+			'--tv-neutral-900': '#2e3440',
+			'--tv-neutral-950': '#20252e'
+		}
+	},
+	gruvbox: {
+		label: 'Gruvbox Dark',
+		swatch: '#282828',
+		vars: {
+			'--tv-neutral-100': '#fbf1c7',
+			'--tv-neutral-200': '#ebdbb2',
+			'--tv-neutral-300': '#d5c4a1',
+			'--tv-neutral-400': '#a89984',
+			'--tv-neutral-500': '#7c6f64',
+			'--tv-neutral-600': '#665c54',
+			'--tv-neutral-700': '#504945',
+			'--tv-neutral-800': '#3c3836',
+			'--tv-neutral-900': '#282828',
+			'--tv-neutral-950': '#1d2021'
+		}
+	},
+	rosepine: {
+		label: 'Rosé Pine',
+		swatch: '#191724',
+		vars: {
+			'--tv-neutral-100': '#f0eefc',
+			'--tv-neutral-200': '#e0def4',
+			'--tv-neutral-300': '#c4c0db',
+			'--tv-neutral-400': '#908caa',
+			'--tv-neutral-500': '#6e6a86',
+			'--tv-neutral-600': '#524f67',
+			'--tv-neutral-700': '#403d52',
+			'--tv-neutral-800': '#26233a',
+			'--tv-neutral-900': '#1f1d2e',
+			'--tv-neutral-950': '#14121d'
+		}
+	},
+	kanagawa: {
+		label: 'Kanagawa',
+		swatch: '#1f1f28',
+		vars: {
+			'--tv-neutral-100': '#eae5cc',
+			'--tv-neutral-200': '#dcd7ba',
+			'--tv-neutral-300': '#c8c093',
+			'--tv-neutral-400': '#9e9b84',
+			'--tv-neutral-500': '#727169',
+			'--tv-neutral-600': '#54546d',
+			'--tv-neutral-700': '#363646',
+			'--tv-neutral-800': '#2a2a37',
+			'--tv-neutral-900': '#1f1f28',
+			'--tv-neutral-950': '#16161d'
+		}
 	}
 };
+
+export interface ThemePresetBundle {
+	id: string;
+	label: string;
+	surface: SurfacePreset;
+	accent: AccentPreset;
+}
+
+export const THEME_PRESETS: ThemePresetBundle[] = [
+	{ id: 'default', label: 'Trax Default', surface: 'obsidian', accent: 'emerald' },
+	{ id: 'tokyonight', label: 'Tokyo Night', surface: 'tokyonight', accent: 'tokyonight' },
+	{ id: 'catppuccin', label: 'Catppuccin Mocha', surface: 'catppuccin', accent: 'mauve' },
+	{ id: 'dracula', label: 'Dracula', surface: 'dracula', accent: 'dracula' },
+	{ id: 'nord', label: 'Nord', surface: 'nord', accent: 'frost' },
+	{ id: 'gruvbox', label: 'Gruvbox', surface: 'gruvbox', accent: 'gruvbox' },
+	{ id: 'rosepine', label: 'Rosé Pine', surface: 'rosepine', accent: 'rosepine' },
+	{ id: 'kanagawa', label: 'Kanagawa', surface: 'kanagawa', accent: 'amber' }
+];
 
 export const RADIUS_PRESETS: Record<RadiusPreset, { label: string; vars: Record<string, string> }> = {
 	none: {

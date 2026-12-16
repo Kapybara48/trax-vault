@@ -50,6 +50,7 @@
 	import { offlineStorage } from '$lib/services/offline.svelte.js';
 	import {
 		theme,
+		THEME_PRESETS,
 		ACCENT_PRESETS,
 		SURFACE_PRESETS,
 		RADIUS_PRESETS,
@@ -1522,6 +1523,34 @@
 								<RotateCcw class="w-3.5 h-3.5" />
 								<span>Reset</span>
 							</button>
+						</div>
+
+						<!-- 1-Click Theme Presets -->
+						<div class="space-y-2">
+							<div class="text-xs font-semibold text-neutral-300">Theme Presets</div>
+							<div class="flex flex-wrap gap-2">
+								{#each THEME_PRESETS as preset (preset.id)}
+									{@const isSelected = theme.config.surface === preset.surface && theme.config.accent === preset.accent}
+									<button
+										type="button"
+										onclick={() => theme.update({ surface: preset.surface, accent: preset.accent })}
+										class="flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold border transition cursor-pointer {isSelected
+											? 'bg-emerald-950/70 border-emerald-500 text-white'
+											: 'bg-neutral-950/70 border-neutral-800 text-neutral-400 hover:text-white hover:border-neutral-700'}"
+									>
+										<span
+											class="relative flex items-center justify-center w-4 h-4 rounded-md border border-white/25 shrink-0"
+											style="background: {SURFACE_PRESETS[preset.surface].swatch}"
+										>
+											<span
+												class="w-2 h-2 rounded-full"
+												style="background: {ACCENT_PRESETS[preset.accent].swatch}"
+											></span>
+										</span>
+										<span>{preset.label}</span>
+									</button>
+								{/each}
+							</div>
 						</div>
 
 						<!-- Accent Color -->
