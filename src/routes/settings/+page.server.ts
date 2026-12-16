@@ -21,7 +21,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 	const canManageUsers = Boolean(locals.permissions?.manage_users);
 	const canManageSystem = Boolean(locals.permissions?.manage_system);
-	const isOwner = Boolean(locals.authDisabled || locals.user.is_owner === 1);
+	const isOwner = !locals.previewRole && Boolean(locals.authDisabled || locals.user.is_owner === 1);
 	const totalUsers = canManageUsers
 		? (db.prepare('SELECT COUNT(*) as count FROM users').get() as { count: number })?.count || 0
 		: 0;

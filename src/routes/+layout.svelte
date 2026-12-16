@@ -9,9 +9,26 @@
 	import { player } from '$lib/services/player.svelte.js';
 	import { theme } from '$lib/services/theme.svelte.js';
 	import { APP_VERSION } from '$lib/version.js';
+	import { Eye, LogOut } from '@lucide/svelte';
 	import type { LayoutData } from './$types.js';
 
 	let { data, children }: { data: LayoutData; children: any } = $props();
+	let exitingPreview = $state(false);
+
+	async function exitRolePreview() {
+		if (exitingPreview) return;
+		exitingPreview = true;
+		try {
+			await fetch('/api/admin/roles/preview', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ roleId: null })
+			});
+			window.location.href = '/settings';
+		} catch {
+			exitingPreview = false;
+		}
+	}
 
 	const currentPath = $derived(page.url.pathname);
 	const isAuthPage = $derived(currentPath === '/login' || currentPath === '/setup' || currentPath === '/register');
@@ -85,6 +102,26 @@
 <audio bind:this={audioElement} preload="metadata" class="hidden"></audio>
 
 <div class="bg-neutral-950 text-neutral-100 flex flex-col font-sans selection:bg-emerald-600 selection:text-white {isFullViewportPage ? 'fixed inset-0 h-[100svh] overflow-hidden' : 'min-h-screen'}">
+	{#if !isAuthPage && data.previewRole}
+		<div class="shrink-0 z-50 bg-amber-500/15 border-b border-amber-500/40 backdrop-blur-md px-3 py-1.5 text-xs text-amber-200 flex items-center justify-between gap-3">
+			<div class="flex items-center gap-2 min-w-0">
+				<Eye class="w-3.5 h-3.5 text-amber-400 shrink-0" />
+				<span class="truncate">
+					Previewing role: <strong class="text-amber-100">{data.previewRole.name}</strong>
+				</span>
+			</div>
+			<button
+				type="button"
+				onclick={exitRolePreview}
+				disabled={exitingPreview}
+				class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold text-[11px] transition shrink-0 cursor-pointer disabled:opacity-60"
+			>
+				<LogOut class="w-3 h-3" />
+				<span>{exitingPreview ? 'Exiting...' : 'Exit Role'}</span>
+			</button>
+		</div>
+	{/if}
+
 	{#if !isAuthPage}
 		<Navbar
 			issuesCount={data.stats?.total_needs_attention || 0}

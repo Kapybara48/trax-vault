@@ -9,6 +9,7 @@ import {
 	SESSION_COOKIE_NAME
 } from '$lib/server/auth.js';
 import { EMPTY_PERMISSIONS, type RolePermissions } from '$lib/permissions.js';
+import { getCustomRoleById } from '$lib/server/db.js';
 import { backfillTrackBitrates, syncLibraryFromDisk, scanLibraryDirectory } from '$lib/server/scanner.js';
 
 // Prioritize IPv4 over IPv6 in Node.js DNS resolution and disable Happy Eyeballs autoSelectFamily
@@ -48,11 +49,12 @@ function isNonAdminAllowedApi(path: string, method: string): boolean {
 	const m = method.toUpperCase();
 	const isReadOnly = m === 'GET' || m === 'HEAD';
 
-	// Auth endpoints (logout, status, change own password)
+	// Auth endpoints (logout, status, change own password) + role preview exit/switch
 	if (
 		path === '/api/auth/logout' ||
 		path === '/api/auth/status' ||
-		path === '/api/auth/change-password'
+		path === '/api/auth/change-password' ||
+		path === '/api/admin/roles/preview'
 	) {
 		return true;
 	}
@@ -217,12 +219,56 @@ export async function handle({
 		throw redirect(307, `/rest${path}${event.url.search}`);
 	}
 
+	// Helper to apply active role preview cookie if the real user has manage_users permission
+	function applyRolePreview(
+		user: { id: number; is_owner?: number; role: string } | null,
+		realPerms: RolePermissions,
+		isAuthDisabledMode: boolean
+	) {
+		event.locals.realPermissions = realPerms;
+		event.locals.permissions = realPerms;
+		event.locals.previewRole = null;
+
+		const previewCookie = event.cookies.get('vault_preview_role');
+		if (!previewCookie || !user || !realPerms.manage_users) return;
+
+		const roleId = parseInt(previewCookie, 10);
+		if (isNaN(roleId)) {
+			event.cookies.delete('vault_preview_role', { path: '/' });
+			return;
+		}
+		const previewRole = getCustomRoleById(roleId);
+		const realIsOwner = isAuthDisabledMode || user.is_owner === 1;
+		if (!previewRole || (previewRole.system_key === 'admin' && !realIsOwner)) {
+			event.cookies.delete('vault_preview_role', { path: '/' });
+			return;
+		}
+		event.locals.previewRole = {
+			id: previewRole.id,
+			name: previewRole.name,
+			system_key: previewRole.system_key ?? null
+		};
+		event.locals.permissions = { ...previewRole.permissions };
+	}
+
 	// If auth is globally disabled via environment variable
 	if (authDisabled) {
 		event.locals.user = { id: 1, username: 'admin', role: 'admin', is_owner: 1, custom_role_id: null };
-		event.locals.permissions = getEffectivePermissions(event.locals.user, true);
+		const realPerms = getEffectivePermissions(event.locals.user, true);
+		applyRolePreview(event.locals.user, realPerms, true);
+
 		if (path === '/login' || path === '/setup' || path === '/register') {
-			throw redirect(303, '/');
+			throw redirect(303, event.locals.permissions.view_vault ? '/' : '/player');
+		}
+		if (event.locals.previewRole) {
+			const perms = event.locals.permissions;
+			if (path.startsWith('/api/')) {
+				if (!isAllowedApiForPermissions(path, event.request.method, perms)) {
+					return json({ error: 'Forbidden. Insufficient permissions.' }, { status: 403 });
+				}
+			} else if (!isAllowedPageForPermissions(path, perms)) {
+				throw redirect(303, '/player');
+			}
 		}
 		const response = await resolve(event);
 		if (event.isDataRequest || path.endsWith('/__data.json')) {
@@ -245,6 +291,7 @@ export async function handle({
 		}
 		event.locals.user = null;
 		event.locals.permissions = { ...EMPTY_PERMISSIONS };
+		event.locals.previewRole = null;
 		return resolve(event);
 	}
 
@@ -254,19 +301,20 @@ export async function handle({
 	const sessionId = event.cookies.get(SESSION_COOKIE_NAME) || bearerToken;
 	const user = sessionId ? validateSession(sessionId) : null;
 	event.locals.user = user;
-	event.locals.permissions = getEffectivePermissions(user, false);
+	const realPerms = getEffectivePermissions(user, false);
+	applyRolePreview(user, realPerms, false);
 
 	// If user is logged in
 	if (user) {
-		const isFullAdmin = user.is_owner === 1 || user.role === 'admin';
+		const bypassPermissions = !event.locals.previewRole && user.is_owner === 1;
 		const perms = event.locals.permissions;
 
 		if (path === '/login' || path === '/setup' || path === '/register') {
 			throw redirect(303, perms.view_vault ? '/' : '/player');
 		}
 
-		// Granular permission check for non-full-admin users (including custom roles)
-		if (!isFullAdmin) {
+		// Granular permission check (enforced for all non-owner accounts and during role preview)
+		if (!bypassPermissions) {
 			if (path.startsWith('/api/')) {
 				if (!isAllowedApiForPermissions(path, event.request.method, perms)) {
 					return json({ error: 'Forbidden. Insufficient permissions.' }, { status: 403 });

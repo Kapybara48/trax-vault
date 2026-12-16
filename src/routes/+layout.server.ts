@@ -11,6 +11,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		pendingRequestsCount,
 		user: locals.user || null,
 		authDisabled: locals.authDisabled || false,
-		permissions: locals.permissions
+		permissions: locals.permissions,
+		previewRole: locals.previewRole || null
 	};
 };

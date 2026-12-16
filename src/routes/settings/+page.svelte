@@ -274,6 +274,29 @@
 	let rolePerms = $state<RolePermissions>({ ...EMPTY_PERMISSIONS });
 	let isSavingRole = $state(false);
 	let roleModalError = $state<string | null>(null);
+	let enteringRoleId = $state<number | null>(null);
+
+	async function handleEnterRole(role: CustomRole) {
+		if (enteringRoleId !== null) return;
+		enteringRoleId = role.id;
+		try {
+			const res = await fetch('/api/admin/roles/preview', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ roleId: role.id })
+			});
+			const json = await res.json();
+			if (!res.ok) {
+				await alertAction(json.error || 'Failed to enter role preview', 'Error');
+				enteringRoleId = null;
+				return;
+			}
+			window.location.href = role.permissions.view_vault ? '/' : '/player';
+		} catch (err: any) {
+			await alertAction(err.message || 'Network error', 'Error');
+			enteringRoleId = null;
+		}
+	}
 
 	const assignableRoleOptions = $derived.by(() => {
 		const opts: Array<{ value: string; label: string }> = [
@@ -1015,40 +1038,41 @@
 						</button>
 					</div>
 
-					<div class="space-y-3">
+					<div class="space-y-2">
 						{#each rolesList as role (role.id)}
-							{@const enabledDefs = PERMISSION_DEFS.filter((d) => role.permissions[d.key])}
+							{@const enabledCount = PERMISSION_DEFS.filter((d) => role.permissions[d.key]).length}
 							{@const isBuiltIn = Boolean(role.system_key)}
 							{@const canEditRole = role.system_key !== 'admin' || data.isOwner}
-							<div class="p-4 rounded-lg border border-neutral-800/80 bg-neutral-950/50 hover:bg-neutral-950/80 transition flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-								<div class="space-y-2 min-w-0">
-									<div class="flex flex-wrap items-center gap-2">
-										<span class="text-sm font-bold text-white">{role.name}</span>
-										{#if isBuiltIn}
-											<span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-neutral-800/90 text-neutral-300 border border-neutral-700/80">
-												Default
-											</span>
-										{/if}
-										<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-400">
-											{enabledDefs.length} / {PERMISSION_DEFS.length} permissions
+							{@const canEnterRole = role.system_key !== 'admin' || data.isOwner}
+							<div class="px-3.5 py-2.5 rounded-lg border border-neutral-800/80 bg-neutral-950/50 hover:bg-neutral-950/80 transition flex items-center justify-between gap-3">
+								<div class="flex items-center gap-2 min-w-0">
+									<span class="text-sm font-semibold text-white truncate">{role.name}</span>
+									{#if isBuiltIn}
+										<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-neutral-800/90 text-neutral-300 border border-neutral-700/80 shrink-0">
+											Default
 										</span>
-									</div>
-									{#if role.description}
-										<p class="text-xs text-neutral-400">{role.description}</p>
 									{/if}
-									<div class="flex flex-wrap gap-1.5 pt-0.5">
-										<span class="px-2 py-0.5 rounded text-[10px] font-medium bg-neutral-900 text-neutral-400 border border-neutral-800">
-											Player, Stats &amp; Requests
-										</span>
-										{#each enabledDefs as def}
-											<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-950/70 text-emerald-300 border border-emerald-700/40">
-												{def.label}
-											</span>
-										{/each}
-									</div>
+									<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-400 shrink-0">
+										{enabledCount}/{PERMISSION_DEFS.length}
+									</span>
+									{#if role.description}
+										<span class="hidden sm:inline text-xs text-neutral-500 truncate">— {role.description}</span>
+									{/if}
 								</div>
 
-								<div class="flex items-center gap-2 shrink-0 self-end sm:self-start">
+								<div class="flex items-center gap-1.5 shrink-0">
+									{#if canEnterRole}
+										<button
+											type="button"
+											onclick={() => handleEnterRole(role)}
+											disabled={enteringRoleId !== null}
+											class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-950/50 hover:bg-amber-900/60 border border-amber-700/40 text-xs font-medium text-amber-300 hover:text-amber-200 transition cursor-pointer disabled:opacity-50"
+											title="Preview Trax Vault as this role"
+										>
+											<Eye class="h-3.5 w-3.5" />
+											<span>{enteringRoleId === role.id ? 'Entering...' : 'Enter'}</span>
+										</button>
+									{/if}
 									{#if canEditRole}
 										<button
 											type="button"

@@ -17,6 +17,12 @@ declare global {
 			} | null;
 			authDisabled: boolean;
 			permissions: RolePermissions;
+			realPermissions?: RolePermissions;
+			previewRole?: {
+				id: number;
+				name: string;
+				system_key: 'admin' | 'user' | null;
+			} | null;
 		}
 		// interface PageData {}
 		// interface PageState {}
