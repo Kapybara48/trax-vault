@@ -49,7 +49,10 @@ function isPathWithin(targetPath: string, rootPath: string): boolean {
 	return !relative.startsWith('..') && !path.isAbsolute(relative);
 }
 
-export const POST: RequestHandler = async ({ request }) => {
+export const POST: RequestHandler = async ({ request, locals }) => {
+	if (!locals.user || !locals.permissions?.manage_scan) {
+		return json({ error: 'Forbidden: Scanner permission required' }, { status: 403 });
+	}
 	let body: any;
 	try {
 		body = await request.json();
@@ -148,8 +151,14 @@ export const POST: RequestHandler = async ({ request }) => {
 		tracks: validatedTracks
 	};
 
+	const mergeIntoSingles = Boolean(body?.mergeIntoSingles);
+	const moveFilesToSingles = Boolean(body?.moveFilesToSingles);
+
 	try {
-		const albumId = await importScannedAlbum(validatedAlbum, validSelectedPaths);
+		const albumId = await importScannedAlbum(validatedAlbum, validSelectedPaths, {
+			mergeIntoSingles,
+			moveFilesToSingles
+		});
 		return json({ success: true, albumId });
 	} catch (err: any) {
 		console.error('Import error:', err);

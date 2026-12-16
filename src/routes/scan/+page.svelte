@@ -529,6 +529,53 @@
 		}
 	}
 
+	async function importAllSelectedAsSingles() {
+		const toImport = selectedAlbumsToImport;
+		if (toImport.length === 0 || isBatchImporting) return;
+
+		const confirmed = await confirmAction({
+			title: `Import ${toImport.length} Item(s) into Artist / Singles`,
+			message: `Group all selected tracks into each artist's "Singles" album in Vault (creating "Singles" if needed, or appending to the existing one) and move loose audio files into /music/<Artist>/Singles/?`,
+			confirmText: 'Import as Singles'
+		});
+		if (!confirmed) return;
+
+		isBatchImporting = true;
+		batchProgress = { current: 0, total: toImport.length };
+
+		try {
+			for (let i = 0; i < toImport.length; i++) {
+				const album = toImport[i];
+				batchProgress.current = i + 1;
+				const selectedPaths = album.tracks.filter((t) => t.selected).map((t) => t.file_path);
+				if (selectedPaths.length === 0) continue;
+
+				const res = await fetch('/api/library/import', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						album,
+						selectedTrackPaths: selectedPaths,
+						mergeIntoSingles: true,
+						moveFilesToSingles: true
+					})
+				});
+
+				if (res.ok) {
+					const data = await res.json();
+					album.already_in_vault = true;
+					importedAlbumIds[album.album_key] = data.albumId;
+				}
+			}
+			await invalidateAll();
+		} catch (err) {
+			console.error('Batch singles import failed:', err);
+			await alertAction('Some singles could not be imported.', 'Error');
+		} finally {
+			isBatchImporting = false;
+		}
+	}
+
 	async function unvaultAlbum(album: ScannedAlbum) {
 		const albumId = album.existing_album_id || importedAlbumIds[album.album_key];
 		if (!albumId) {
@@ -870,14 +917,32 @@
 				</div>
 
 				{#if selectedAlbumsToImport.length > 0}
-					<div class="mt-2.5 flex items-center justify-end">
+					<div class="mt-2.5 pt-2.5 border-t border-neutral-800/70 flex flex-wrap items-center justify-end gap-3">
+						<button
+							type="button"
+							onclick={importAllSelectedAsSingles}
+							disabled={isBatchImporting}
+							class="inline-flex items-center gap-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-emerald-500/40 px-3 py-1.5 text-xs font-bold text-emerald-300 transition cursor-pointer disabled:opacity-50"
+							title="Group all selected items into each artist's Singles album and Artist/Singles/ folder"
+						>
+							<Layers class="h-3.5 w-3.5" />
+							<span>
+								{isBatchImporting
+									? `Importing ${batchProgress.current}/${batchProgress.total}...`
+									: `Import as Singles (${selectedAlbumsToImport.length})`}
+							</span>
+						</button>
 						<button
 							type="button"
 							onclick={importAllSelected}
 							disabled={isBatchImporting}
-							class="text-xs font-bold text-emerald-400 hover:text-emerald-300 transition"
+							class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-white transition cursor-pointer disabled:opacity-50"
 						>
-							Import All Selected ({selectedAlbumsToImport.length} albums) →
+							<span>
+								{isBatchImporting
+									? `Importing ${batchProgress.current}/${batchProgress.total}...`
+									: `Import All Selected (${selectedAlbumsToImport.length}) →`}
+							</span>
 						</button>
 					</div>
 				{/if}

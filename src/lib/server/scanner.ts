@@ -1566,12 +1566,25 @@ export async function scanLibraryDirectory(
 	}
 }
 
+function sanitizeFolderPart(str: string, fallback: string): string {
+	const cleaned = (str || '')
+		.replace(/[/\\?%*:|"<>]/g, '_')
+		.replace(/\.+$/g, '')
+		.replace(/\s+/g, ' ')
+		.trim();
+	return cleaned && cleaned !== '.' && cleaned !== '..' ? cleaned : fallback;
+}
+
 /**
- * Import a scanned album and only its chosen/selected tracks into Trax Vault
+ * Import a scanned album and only its chosen/selected tracks into Trax Vault.
+ * Automatically merges into an artist's existing "Singles" album when importing
+ * Singles (or when `mergeIntoSingles` is requested), and can optionally relocate
+ * loose single files into `<musicDir>/<Artist>/Singles/`.
  */
 export async function importScannedAlbum(
 	album: ScannedAlbum,
-	selectedFilePaths?: string[]
+	selectedFilePaths?: string[],
+	options?: { mergeIntoSingles?: boolean; moveFilesToSingles?: boolean }
 ): Promise<number> {
 	let chosenTracks = album.tracks;
 	if (selectedFilePaths && selectedFilePaths.length > 0) {
@@ -1581,6 +1594,59 @@ export async function importScannedAlbum(
 
 	if (chosenTracks.length === 0) {
 		throw new Error('No tracks selected for import');
+	}
+
+	const isSinglesImport =
+		Boolean(options?.mergeIntoSingles) || album.title.trim().toLowerCase() === 'singles';
+
+	// Optionally move loose files into <musicDir>/<Artist>/Singles/
+	if (options?.moveFilesToSingles) {
+		const musicDir = getMusicDirectory();
+		const canonicalMusicDir = fs.existsSync(musicDir) ? fs.realpathSync(musicDir) : path.resolve(musicDir);
+		const safeArtist = sanitizeFolderPart(album.artist, 'Unknown Artist');
+		const singlesDir = path.resolve(canonicalMusicDir, safeArtist, 'Singles');
+
+		if (isPathWithin(singlesDir, canonicalMusicDir)) {
+			fs.mkdirSync(singlesDir, { recursive: true });
+			chosenTracks = chosenTracks.map((t) => {
+				try {
+					const srcPath = path.resolve(t.file_path);
+					if (!fs.existsSync(srcPath) || !isPathWithin(srcPath, canonicalMusicDir)) return t;
+					if (path.dirname(srcPath) === singlesDir) return t;
+
+					const baseName = path.basename(srcPath);
+					let destPath = path.join(singlesDir, baseName);
+					if (fs.existsSync(destPath)) {
+						const ext = path.extname(baseName);
+						const stem = path.basename(baseName, ext);
+						let counter = 2;
+						while (fs.existsSync(path.join(singlesDir, `${stem} (${counter})${ext}`))) {
+							counter++;
+						}
+						destPath = path.join(singlesDir, `${stem} (${counter})${ext}`);
+					}
+
+					fs.renameSync(srcPath, destPath);
+
+					// Move companion .lrc / .txt lyrics files if present
+					const srcDir = path.dirname(srcPath);
+					const srcStem = path.basename(srcPath, path.extname(srcPath));
+					const destStem = path.basename(destPath, path.extname(destPath));
+					for (const ext of ['.lrc', '.txt']) {
+						const companionSrc = path.join(srcDir, `${srcStem}${ext}`);
+						if (fs.existsSync(companionSrc)) {
+							try {
+								fs.renameSync(companionSrc, path.join(singlesDir, `${destStem}${ext}`));
+							} catch {}
+						}
+					}
+
+					return { ...t, file_path: destPath };
+				} catch {
+					return t;
+				}
+			});
+		}
 	}
 
 	const tracksData = chosenTracks.map((t) => ({
@@ -1601,17 +1667,67 @@ export async function importScannedAlbum(
 		notes: `Imported from: ${path.basename(t.file_path)}`
 	}));
 
+	if (isSinglesImport) {
+		const existingSingles = db
+			.prepare(
+				`SELECT id FROM albums WHERE LOWER(TRIM(artist)) = LOWER(TRIM(?)) AND LOWER(TRIM(title)) = 'singles' LIMIT 1`
+			)
+			.get(album.artist) as { id: number } | undefined;
+
+		if (existingSingles) {
+			const existingTracks = db
+				.prepare(`SELECT file_path, title, track_number FROM tracks WHERE album_id = ?`)
+				.all(existingSingles.id) as Array<{
+				file_path: string | null;
+				title: string;
+				track_number: number;
+			}>;
+
+			const existingPaths = new Set(
+				existingTracks
+					.map((et) => (et.file_path ? path.basename(et.file_path).toLowerCase() : ''))
+					.filter(Boolean)
+			);
+			const existingFullPaths = new Set(
+				existingTracks.map((et) => (et.file_path || '').toLowerCase()).filter(Boolean)
+			);
+
+			let nextTrackNum =
+				existingTracks.reduce((max, et) => Math.max(max, et.track_number || 0), 0) + 1;
+
+			for (const td of tracksData) {
+				const fpLower = (td.file_path || '').toLowerCase();
+				const baseLower = td.file_path ? path.basename(td.file_path).toLowerCase() : '';
+				if ((fpLower && existingFullPaths.has(fpLower)) || (baseLower && existingPaths.has(baseLower))) {
+					continue;
+				}
+				addTrackToAlbum(existingSingles.id, {
+					...td,
+					disc_number: 1,
+					track_number: nextTrackNum++
+				});
+				if (fpLower) existingFullPaths.add(fpLower);
+				if (baseLower) existingPaths.add(baseLower);
+			}
+
+			invalidateScanCache();
+			return existingSingles.id;
+		}
+	}
+
 	const albumId = createAlbum(
 		{
-			musicbrainz_id: album.musicbrainz_id,
-			title: album.title,
+			musicbrainz_id: isSinglesImport ? null : album.musicbrainz_id,
+			title: isSinglesImport ? 'Singles' : album.title,
 			artist: album.artist,
-			release_year: album.year,
+			release_year: isSinglesImport ? null : album.year,
 			cover_url: album.cover_url,
 			media_type: album.has_flac ? 'FLAC Digital' : 'Digital',
 			notes: `Imported from local library folder: ${album.folder_path}`
 		},
-		tracksData
+		isSinglesImport
+			? tracksData.map((td, idx) => ({ ...td, disc_number: 1, track_number: idx + 1 }))
+			: tracksData
 	);
 
 	invalidateScanCache();

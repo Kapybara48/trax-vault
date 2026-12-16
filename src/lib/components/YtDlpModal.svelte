@@ -45,6 +45,7 @@
 	} | null>(null);
 
 	let downloadMode = $state<'single' | 'playlist'>('single');
+	let modalMode = $state<'single_or_playlist' | 'batch_singles'>('single_or_playlist');
 	let targetFolder = $state('');
 	let filePattern = $state('{index} - {title}');
 	let filePresetSelect = $state('{index} - {title}');
@@ -54,6 +55,86 @@
 	let downloadDone = $state(false);
 	let destRelative = $state('');
 	let logs = $state<string[]>([]);
+
+	// Batch Singles State
+	interface BatchQueueItem {
+		url: string;
+		status: 'queued' | 'downloading' | 'done' | 'error';
+		title?: string;
+		artist?: string;
+		destRelative?: string;
+		error?: string;
+	}
+	let batchUrlsText = $state('');
+	let batchDestMode = $state<'auto_artist_singles' | 'custom_folder'>('auto_artist_singles');
+	let batchArtistOverride = $state('');
+	let batchTargetFolder = $state('');
+	let batchQueue = $state<BatchQueueItem[]>([]);
+	let batchRunning = $state(false);
+	let batchStopRequested = $state(false);
+
+	const parsedBatchUrls = $derived.by(() => {
+		const lines = batchUrlsText
+			.split(/\r?\n/)
+			.map((l) => l.trim())
+			.filter((l) => /^https?:\/\//i.test(l));
+		return Array.from(new Set(lines)).slice(0, 50);
+	});
+
+	async function startBatchSingles() {
+		const urls = parsedBatchUrls;
+		if (urls.length === 0 || batchRunning) return;
+		batchRunning = true;
+		batchStopRequested = false;
+		batchQueue = urls.map((u) => ({ url: u, status: 'queued' }));
+
+		for (let i = 0; i < batchQueue.length; i++) {
+			if (batchStopRequested) break;
+			batchQueue[i] = { ...batchQueue[i], status: 'downloading' };
+			try {
+				const res = await fetch('/api/ytdlp/batch-single', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						url: batchQueue[i].url,
+						artistOverride: batchDestMode === 'auto_artist_singles' ? batchArtistOverride.trim() : '',
+						targetFolder: batchDestMode === 'custom_folder' ? batchTargetFolder : ''
+					})
+				});
+				const data = await res.json();
+				if (!res.ok) {
+					batchQueue[i] = {
+						...batchQueue[i],
+						status: 'error',
+						error: data.error || 'Download failed'
+					};
+				} else {
+					batchQueue[i] = {
+						...batchQueue[i],
+						status: 'done',
+						title: data.title,
+						artist: data.artist,
+						destRelative: data.destRelative
+					};
+				}
+			} catch (err: any) {
+				batchQueue[i] = {
+					...batchQueue[i],
+					status: 'error',
+					error: err?.message || 'Network error'
+				};
+			}
+		}
+
+		batchRunning = false;
+	}
+
+	function resetBatchForm() {
+		if (batchRunning) return;
+		batchUrlsText = '';
+		batchQueue = [];
+		batchStopRequested = false;
+	}
 
 	$effect(() => {
 		if (open && typeof localStorage !== 'undefined') {
@@ -102,7 +183,7 @@
 	}
 
 	function closeModal() {
-		if (downloading) return;
+		if (downloading || batchRunning) return;
 		open = false;
 	}
 
@@ -228,7 +309,7 @@
 				<button
 					type="button"
 					onclick={closeModal}
-					disabled={downloading}
+					disabled={downloading || batchRunning}
 					class="p-1.5 rounded-xl text-neutral-400 hover:text-white hover:bg-neutral-800 transition cursor-pointer disabled:opacity-40"
 				>
 					<X class="w-4 h-4" />
@@ -269,6 +350,219 @@
 						</div>
 					</div>
 				{:else}
+					<!-- Mode Switcher: Single/Playlist vs Batch Singles -->
+					<div class="flex items-center gap-1.5 p-1 rounded-xl bg-neutral-950 border border-neutral-800">
+						<button
+							type="button"
+							disabled={downloading || batchRunning}
+							onclick={() => (modalMode = 'single_or_playlist')}
+							class="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-bold transition cursor-pointer disabled:opacity-50 {modalMode === 'single_or_playlist'
+								? 'bg-emerald-600 text-white shadow-sm'
+								: 'text-neutral-400 hover:text-white'}"
+						>
+							<Music class="w-3.5 h-3.5" />
+							<span>Single / Playlist</span>
+						</button>
+						<button
+							type="button"
+							disabled={downloading || batchRunning}
+							onclick={() => (modalMode = 'batch_singles')}
+							class="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-bold transition cursor-pointer disabled:opacity-50 {modalMode === 'batch_singles'
+								? 'bg-emerald-600 text-white shadow-sm'
+								: 'text-neutral-400 hover:text-white'}"
+						>
+							<ListMusic class="w-3.5 h-3.5" />
+							<span>Batch Singles (Multi-URL)</span>
+						</button>
+					</div>
+
+					{#if modalMode === 'batch_singles'}
+						<!-- BATCH SINGLES MODE -->
+						<div class="space-y-4">
+							<div class="space-y-1.5">
+								<div class="flex items-center justify-between">
+									<label class="block text-xs font-semibold text-neutral-300">
+										Paste Single URLs (one per line, up to 50)
+									</label>
+									<span class="text-[11px] font-semibold text-emerald-400">
+										{parsedBatchUrls.length} valid URL{parsedBatchUrls.length === 1 ? '' : 's'}
+									</span>
+								</div>
+								<textarea
+									rows="5"
+									bind:value={batchUrlsText}
+									disabled={batchRunning}
+									placeholder={"https://...\nhttps://...\nhttps://..."}
+									class="w-full rounded-xl border border-neutral-700 bg-neutral-950 p-3 text-xs font-mono text-white placeholder-neutral-600 focus:border-emerald-500 focus:outline-none disabled:opacity-50"
+								></textarea>
+							</div>
+
+							<!-- Destination Routing -->
+							<div class="space-y-2.5 rounded-2xl border border-neutral-800 bg-neutral-950/60 p-3.5">
+								<div class="text-xs font-semibold text-neutral-300">Destination Folder</div>
+								<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+									<button
+										type="button"
+										disabled={batchRunning}
+										onclick={() => (batchDestMode = 'auto_artist_singles')}
+										class="p-2.5 rounded-xl border text-left transition cursor-pointer disabled:opacity-50 {batchDestMode === 'auto_artist_singles'
+											? 'bg-emerald-950/50 border-emerald-500 text-white'
+											: 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'}"
+									>
+										<div class="text-xs font-bold">Auto: Artist / Singles</div>
+										<div class="text-[10px] text-neutral-400 mt-0.5">Routes each song to /music/&lt;Artist&gt;/Singles/</div>
+									</button>
+									<button
+										type="button"
+										disabled={batchRunning}
+										onclick={() => (batchDestMode = 'custom_folder')}
+										class="p-2.5 rounded-xl border text-left transition cursor-pointer disabled:opacity-50 {batchDestMode === 'custom_folder'
+											? 'bg-emerald-950/50 border-emerald-500 text-white'
+											: 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'}"
+									>
+										<div class="text-xs font-bold">Pick Specific Folder</div>
+										<div class="text-[10px] text-neutral-400 mt-0.5">Save all URLs into one chosen folder</div>
+									</button>
+								</div>
+
+								{#if batchDestMode === 'auto_artist_singles'}
+									<div class="pt-1">
+										<label class="block text-[11px] font-semibold text-neutral-400 mb-1">
+											Artist Override <span class="font-normal text-neutral-500">(optional — leave blank to auto-detect per URL)</span>
+										</label>
+										<input
+											type="text"
+											bind:value={batchArtistOverride}
+											disabled={batchRunning}
+											placeholder="e.g. Daft Punk (saves all into Daft Punk/Singles)"
+											class="w-full rounded-xl border border-neutral-700 bg-neutral-900 px-3 py-2 text-xs text-white placeholder-neutral-500 focus:border-emerald-500 focus:outline-none disabled:opacity-50"
+										/>
+									</div>
+								{:else}
+									<div class="pt-1">
+										<MusicFolderPicker bind:selectedPath={batchTargetFolder} disabled={batchRunning} />
+									</div>
+								{/if}
+							</div>
+
+							<!-- Live Queue Progress -->
+							{#if batchQueue.length > 0}
+								{@const doneCount = batchQueue.filter((q) => q.status === 'done').length}
+								{@const errCount = batchQueue.filter((q) => q.status === 'error').length}
+								<div class="rounded-2xl border border-neutral-800 bg-neutral-950/70 p-3.5 space-y-2.5">
+									<div class="flex items-center justify-between text-xs">
+										<span class="font-bold text-white">
+											Queue Progress: {doneCount + errCount} / {batchQueue.length}
+										</span>
+										<span class="text-[11px] text-neutral-400">
+											{doneCount} saved{#if errCount > 0} • <span class="text-rose-400">{errCount} failed</span>{/if}
+										</span>
+									</div>
+									<div class="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+										{#each batchQueue as item, idx}
+											<div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-neutral-900/90 border border-neutral-800/80 text-[11px]">
+												<div class="min-w-0 flex-1">
+													<div class="truncate font-medium text-neutral-200">
+														{idx + 1}. {item.title || item.url}
+													</div>
+													{#if item.destRelative}
+														<div class="truncate text-[10px] text-emerald-400/90 font-mono">
+															→ {item.destRelative}
+														</div>
+													{:else if item.error}
+														<div class="truncate text-[10px] text-rose-400">
+															{item.error}
+														</div>
+													{/if}
+												</div>
+												<span class="shrink-0 font-bold uppercase text-[10px] px-2 py-0.5 rounded {item.status === 'done'
+													? 'bg-emerald-950 text-emerald-300 border border-emerald-700/50'
+													: item.status === 'downloading'
+														? 'bg-amber-950 text-amber-300 border border-amber-700/50'
+														: item.status === 'error'
+															? 'bg-rose-950 text-rose-300 border border-rose-700/50'
+															: 'bg-neutral-800 text-neutral-400'}">
+													{item.status === 'downloading' ? 'Downloading...' : item.status}
+												</span>
+											</div>
+										{/each}
+									</div>
+
+									{#if !batchRunning && doneCount > 0}
+										<div class="flex items-center justify-between gap-2 pt-2 border-t border-neutral-800">
+											<span class="text-xs text-emerald-300 font-semibold flex items-center gap-1.5">
+												<CheckCircle2 class="w-4 h-4" />
+												Downloaded {doneCount} FLAC single{doneCount === 1 ? '' : 's'}!
+											</span>
+											<div class="flex items-center gap-2">
+												<a
+													href="/tagger"
+													onclick={() => (open = false)}
+													class="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-xs font-semibold text-neutral-200 transition"
+												>
+													<span>Tag in Tagger</span>
+													<ArrowRight class="w-3 h-3" />
+												</a>
+												<a
+													href="/scan"
+													onclick={() => (open = false)}
+													class="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition"
+												>
+													<span>Open Scanner</span>
+													<ArrowRight class="w-3 h-3" />
+												</a>
+											</div>
+										</div>
+									{/if}
+								</div>
+							{/if}
+
+							<!-- Batch Actions -->
+							<div class="flex items-center justify-between gap-2 pt-2 border-t border-neutral-800">
+								<button
+									type="button"
+									onclick={resetBatchForm}
+									disabled={batchRunning}
+									class="px-3 py-2 rounded-xl text-xs font-semibold text-neutral-400 hover:text-white transition cursor-pointer disabled:opacity-40"
+								>
+									Clear
+								</button>
+								<div class="flex items-center gap-2">
+									{#if batchRunning}
+										<button
+											type="button"
+											onclick={() => (batchStopRequested = true)}
+											class="px-4 py-2 rounded-xl bg-rose-900/70 hover:bg-rose-800 text-xs font-bold text-rose-100 transition cursor-pointer"
+										>
+											Stop After Current
+										</button>
+									{:else}
+										<button
+											type="button"
+											onclick={closeModal}
+											class="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-xs font-semibold text-neutral-300 transition cursor-pointer"
+										>
+											Close
+										</button>
+									{/if}
+									<button
+										type="button"
+										onclick={startBatchSingles}
+										disabled={parsedBatchUrls.length === 0 || batchRunning}
+										class="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white shadow-lg shadow-emerald-600/20 transition cursor-pointer disabled:opacity-50"
+									>
+										{#if batchRunning}
+											<Loader2 class="w-3.5 h-3.5 animate-spin" />
+											<span>Downloading...</span>
+										{:else}
+											<Download class="w-3.5 h-3.5" />
+											<span>Download All ({parsedBatchUrls.length})</span>
+										{/if}
+									</button>
+								</div>
+							</div>
+						</div>
+					{:else}
 					<!-- URL Input + Probe -->
 					<div class="space-y-2">
 						<label class="block text-xs font-semibold text-neutral-300">Audio / Playlist URL</label>
@@ -456,6 +750,7 @@
 							</button>
 						</div>
 					</div>
+					{/if}
 				{/if}
 			</div>
 		</div>

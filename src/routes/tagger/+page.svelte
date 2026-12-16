@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
 	import type { PageData } from './$types.js';
 	import type {
 		Album,
@@ -14,6 +14,7 @@
 	} from '$lib/types/index.js';
 	import { formatDuration, extractMusicBrainzId } from '$lib/utils.js';
 	import CoverCropModal from '$lib/components/CoverCropModal.svelte';
+	import SinglesTaggerPanel from '$lib/components/SinglesTaggerPanel.svelte';
 	import {
 		Tag,
 		Sparkles,
@@ -158,6 +159,7 @@
 
 	// Wizard Step: 1 = Select Album & MusicBrainz Release, 2 = Full-Screen Song Connector
 	let taggerStep = $state<1 | 2>(1);
+	let singlesTaggerMode = $state(false);
 
 	// Toggle full cover comparison & candidate grid details in Step 1
 	let showReleaseDetails = $state(true);
@@ -1779,22 +1781,40 @@
 			<div class="flex items-center p-0.5 rounded-xl bg-neutral-950 border border-neutral-800 text-xs">
 				<button
 					type="button"
-					onclick={() => (taggerStep = 1)}
-					class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition font-semibold cursor-pointer {taggerStep === 1 ? 'bg-emerald-600 text-white shadow' : 'text-neutral-400 hover:text-white'}"
+					onclick={() => {
+						taggerStep = 1;
+						singlesTaggerMode = false;
+					}}
+					class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition font-semibold cursor-pointer {taggerStep === 1 && !singlesTaggerMode ? 'bg-emerald-600 text-white shadow' : 'text-neutral-400 hover:text-white'}"
 				>
-					<span class="rounded-full w-4 h-4 flex items-center justify-center text-[10px] {taggerStep === 1 ? 'bg-white text-emerald-900 font-bold' : 'bg-neutral-800 text-neutral-400'}">1</span>
+					<span class="rounded-full w-4 h-4 flex items-center justify-center text-[10px] {taggerStep === 1 && !singlesTaggerMode ? 'bg-white text-emerald-900 font-bold' : 'bg-neutral-800 text-neutral-400'}">1</span>
 					<span>Select Release</span>
 				</button>
 				<button
 					type="button"
 					onclick={() => {
-						if (releaseDetail && matches.length > 0) taggerStep = 2;
+						if (releaseDetail && matches.length > 0) {
+							singlesTaggerMode = false;
+							taggerStep = 2;
+						}
 					}}
 					disabled={!releaseDetail || matches.length === 0}
 					class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer {taggerStep === 2 ? 'bg-emerald-600 text-white shadow' : 'text-neutral-400 hover:text-white'}"
 				>
 					<span class="rounded-full w-4 h-4 flex items-center justify-center text-[10px] {taggerStep === 2 ? 'bg-white text-emerald-900 font-bold' : 'bg-neutral-800 text-neutral-400'}">2</span>
 					<span>Connect Songs</span>
+				</button>
+				<button
+					type="button"
+					onclick={() => {
+						taggerStep = 1;
+						singlesTaggerMode = true;
+					}}
+					class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition font-semibold cursor-pointer {singlesTaggerMode ? 'bg-emerald-600 text-white shadow' : 'text-neutral-400 hover:text-white'}"
+					title="Load a pool of MusicBrainz singles metadata and assign them to songs in your Singles album"
+				>
+					<Sparkles class="h-3.5 w-3.5 {singlesTaggerMode ? 'text-white' : 'text-emerald-400'}" />
+					<span>Singles Mode</span>
 				</button>
 			</div>
 		</div>
@@ -2158,6 +2178,17 @@
 						{taggerMode === 'albums' ? 'Select an Album to Tag' : 'Select a Folder to Tag'}
 					</h3>
 				</div>
+			{:else if singlesTaggerMode}
+				<SinglesTaggerPanel
+					mode={taggerMode}
+					albumId={selectedAlbumId}
+					folderPath={selectedFolderPath}
+					albumTitle={currentSourceTitle}
+					albumArtist={currentSourceArtist}
+					onApplied={async () => {
+						await invalidateAll();
+					}}
+				/>
 			{:else}
 				<!-- Album / Folder Hero Section with Full-Height Candidates Grid -->
 				<div class="flex-1 min-h-0 flex flex-col rounded-3xl border border-neutral-800 bg-neutral-900/60 p-4 sm:p-5 backdrop-blur-xl shadow-xl gap-4 overflow-hidden">

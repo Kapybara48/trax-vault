@@ -576,3 +576,129 @@ export async function resolveWikimediaAndWikipedia(
 		imageUrl: resolvedImageUrl
 	};
 }
+
+export interface MusicBrainzSingleRecording {
+	mbid: string;
+	title: string;
+	artist: string;
+	year: number | null;
+	duration_ms: number | null;
+	release_title: string | null;
+	release_mbid: string | null;
+	cover_url: string | null;
+}
+
+/**
+ * Search MusicBrainz for individual recordings / singles so users can load a pool
+ * of singles metadata (with pagination via offset/limit) and assign them to tracks
+ * inside a "Singles" album or folder.
+ */
+export async function searchMusicBrainzSinglesPool(options: {
+	artist?: string;
+	query?: string;
+	limit?: number;
+	offset?: number;
+	singlesOnly?: boolean;
+}): Promise<{ recordings: MusicBrainzSingleRecording[]; totalCount: number; hasMore: boolean }> {
+	const artist = (options.artist || '').trim();
+	const query = (options.query || '').trim();
+	const limit = Math.min(Math.max(options.limit || 25, 1), 50);
+	const offset = Math.max(options.offset || 0, 0);
+	const singlesOnly = Boolean(options.singlesOnly);
+
+	if (!artist && !query) {
+		return { recordings: [], totalCount: 0, hasMore: false };
+	}
+
+	const parts: string[] = [];
+	if (query) {
+		parts.push(`recording:"${escapeLucene(query)}"`);
+	}
+	if (artist) {
+		parts.push(`artist:"${escapeLucene(artist)}"`);
+	}
+	if (singlesOnly) {
+		parts.push(`primarytype:Single`);
+	}
+
+	const lucene = parts.join(' AND ');
+	const url = `https://musicbrainz.org/ws/2/recording/?query=${encodeURIComponent(lucene)}&fmt=json&limit=${limit}&offset=${offset}`;
+
+	try {
+		const res = await rateLimitedFetch(url);
+		if (!res.ok) {
+			console.warn(`[MusicBrainz Singles] HTTP ${res.status} for query: ${lucene}`);
+			return { recordings: [], totalCount: 0, hasMore: false };
+		}
+
+		const data = await res.json();
+		const totalCount = typeof data.count === 'number' ? data.count : 0;
+		const rawRecordings: any[] = Array.isArray(data.recordings) ? data.recordings : [];
+
+		const recordings: MusicBrainzSingleRecording[] = [];
+		const seen = new Set<string>();
+
+		for (const rec of rawRecordings) {
+			if (!rec?.id || !rec?.title) continue;
+			const recTitle = String(rec.title).trim();
+			const recArtist = formatArtistCredit(rec['artist-credit']) || artist || 'Unknown Artist';
+			const durationMs = typeof rec.length === 'number' && rec.length > 0 ? rec.length : null;
+
+			// Pick the best release (prefer Single primary type and earliest official date)
+			let bestRelease: any = null;
+			let bestYear: number | null = null;
+			const releases: any[] = Array.isArray(rec.releases) ? rec.releases : [];
+
+			for (const rel of releases) {
+				const dateStr = String(rel?.date || '');
+				const yearMatch = dateStr.match(/^(\d{4})/);
+				const y = yearMatch ? parseInt(yearMatch[1], 10) : null;
+				const isSingleRel = rel?.['release-group']?.['primary-type'] === 'Single';
+
+				if (!bestRelease) {
+					bestRelease = rel;
+					bestYear = y;
+				} else {
+					const bestIsSingle = bestRelease?.['release-group']?.['primary-type'] === 'Single';
+					if (isSingleRel && !bestIsSingle) {
+						bestRelease = rel;
+						bestYear = y;
+					} else if (isSingleRel === bestIsSingle && y && (!bestYear || y < bestYear)) {
+						bestRelease = rel;
+						bestYear = y;
+					}
+				}
+			}
+
+			if (!bestYear && rec['first-release-date']) {
+				const m = String(rec['first-release-date']).match(/^(\d{4})/);
+				if (m) bestYear = parseInt(m[1], 10);
+			}
+
+			const dedupKey = `${recTitle.toLowerCase()}::${recArtist.toLowerCase()}::${bestYear || ''}`;
+			if (seen.has(dedupKey)) continue;
+			seen.add(dedupKey);
+
+			const releaseMbid = bestRelease?.id ? String(bestRelease.id) : null;
+			recordings.push({
+				mbid: String(rec.id),
+				title: recTitle,
+				artist: recArtist,
+				year: bestYear,
+				duration_ms: durationMs,
+				release_title: bestRelease?.title ? String(bestRelease.title) : null,
+				release_mbid: releaseMbid,
+				cover_url: releaseMbid ? `https://coverartarchive.org/release/${releaseMbid}/front-500` : null
+			});
+		}
+
+		return {
+			recordings,
+			totalCount,
+			hasMore: offset + rawRecordings.length < totalCount
+		};
+	} catch (err) {
+		console.warn('[MusicBrainz Singles] Search failed:', err);
+		return { recordings: [], totalCount: 0, hasMore: false };
+	}
+}
