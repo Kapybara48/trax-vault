@@ -1,7 +1,10 @@
-import { error } from '@sveltejs/kit';
+import { redirect } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import fs from 'node:fs';
 import path from 'node:path';
+
+const FORGEJO_LATEST_APK_URL =
+	'https://forgejo.kapyhub.cz/vibe-development/trax-vault/releases/download/latest/trax-vault.apk';
 
 export const GET: RequestHandler = async () => {
 	const candidates = [
@@ -30,5 +33,5 @@ export const GET: RequestHandler = async () => {
 		}
 	}
 
-	throw error(404, 'APK not found on server. Build the APK with Forgejo CI or scripts/build-apk.sh.');
+	throw redirect(302, FORGEJO_LATEST_APK_URL);
 };

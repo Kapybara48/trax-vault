@@ -1418,8 +1418,9 @@
 								</div>
 							{:else}
 								<a
-									href="/api/apk"
-									download="trax-vault.apk"
+									href="https://forgejo.kapyhub.cz/vibe-development/trax-vault/releases/download/latest/trax-vault.apk"
+									target="_blank"
+									rel="noopener noreferrer"
 									class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white transition shrink-0 shadow-lg shadow-emerald-950/40"
 								>
 									<Download class="w-3.5 h-3.5" />
@@ -1934,8 +1935,9 @@
 								</div>
 							{:else}
 								<a
-									href="/api/apk"
-									download="trax-vault.apk"
+									href="https://forgejo.kapyhub.cz/vibe-development/trax-vault/releases/download/latest/trax-vault.apk"
+									target="_blank"
+									rel="noopener noreferrer"
 									class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white transition shrink-0 shadow-lg shadow-emerald-950/40"
 								>
 									<Download class="w-3.5 h-3.5" />
