@@ -2,7 +2,7 @@ import { json, type RequestHandler } from '@sveltejs/kit';
 import { getCustomRoleById } from '$lib/server/db.js';
 import { isCookieSecure } from '$lib/server/auth.js';
 
-export const PREVIEW_ROLE_COOKIE = 'vault_preview_role';
+const PREVIEW_ROLE_COOKIE = 'vault_preview_role';
 
 export const POST: RequestHandler = async ({ request, locals, cookies, url }) => {
 	if (!locals.user) {
