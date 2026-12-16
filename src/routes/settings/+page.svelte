@@ -58,7 +58,7 @@
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
 	// Active Tab State (Default: 'users' for admins, 'account' for regular users)
-	let activeTab = $state<'users' | 'account' | 'subsonic' | 'system'>(
+	let activeTab = $state<'users' | 'account' | 'appearance' | 'subsonic' | 'system'>(
 		data.account?.role === 'admin' ? 'users' : 'account'
 	);
 
@@ -554,6 +554,16 @@
 				</button>
 				<button
 					type="button"
+					onclick={() => (activeTab = 'appearance')}
+					class="flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold shrink-0 transition cursor-pointer {activeTab === 'appearance'
+						? 'bg-emerald-500 text-neutral-950 shadow-md'
+						: 'bg-neutral-900 border border-neutral-800 text-neutral-300'}"
+				>
+					<Palette class="w-4 h-4" />
+					<span>Appearance</span>
+				</button>
+				<button
+					type="button"
 					onclick={() => (activeTab = 'subsonic')}
 					class="flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold shrink-0 transition cursor-pointer {activeTab === 'subsonic'
 						? 'bg-emerald-500 text-neutral-950 shadow-md'
@@ -615,6 +625,24 @@
 						<div>
 							<div class="text-xs font-semibold {activeTab === 'account' ? 'text-white' : 'text-neutral-200'}">Account</div>
 							<div class="text-[10px] text-neutral-500">Profile & password</div>
+						</div>
+					</div>
+				</button>
+
+				<button
+					type="button"
+					onclick={() => (activeTab = 'appearance')}
+					class="w-full flex items-center justify-between p-3 rounded-md text-left text-xs transition cursor-pointer {activeTab === 'appearance'
+						? 'bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 font-bold shadow-md'
+						: 'text-neutral-400 hover:text-white hover:bg-neutral-800/60 border border-transparent font-medium'}"
+				>
+					<div class="flex items-center gap-3">
+						<div class="w-7 h-7 rounded-lg flex items-center justify-center {activeTab === 'appearance' ? 'bg-emerald-500 text-neutral-950' : 'bg-neutral-800 text-neutral-400'}">
+							<Palette class="w-4 h-4" />
+						</div>
+						<div>
+							<div class="text-xs font-semibold {activeTab === 'appearance' ? 'text-white' : 'text-neutral-200'}">Appearance</div>
+							<div class="text-[10px] text-neutral-500">Theme, colors & radius</div>
 						</div>
 					</div>
 				</button>
@@ -1163,7 +1191,11 @@
 							/>
 						</div>
 					</div>
+				</div>
 
+			<!-- TAB: APPEARANCE & THEME -->
+			{:else if activeTab === 'appearance'}
+				<div class="space-y-6">
 					<!-- Appearance & Theme Customizer -->
 					<div class="rounded-lg border border-neutral-800 bg-neutral-900/60 p-6 sm:p-8 backdrop-blur-xl shadow-xl space-y-5">
 						<div class="flex items-center justify-between gap-3 border-b border-neutral-800/80 pb-4">
