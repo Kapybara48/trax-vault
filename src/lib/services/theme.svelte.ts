@@ -37,6 +37,7 @@ export interface ThemeConfig {
 }
 
 const STORAGE_KEY = 'traxvault_theme_v1';
+const VARS_STORAGE_KEY = 'traxvault_theme_vars_v1';
 
 export const DEFAULT_THEME: ThemeConfig = {
 	accent: 'emerald',
@@ -651,10 +652,27 @@ function applyToDom(cfg: ThemeConfig) {
 	const blurVars = BLUR_PRESETS[cfg.blur]?.vars || BLUR_PRESETS.full.vars;
 	const scale = SCALE_PRESETS[cfg.scale]?.fontSize || '16px';
 
-	for (const [k, v] of Object.entries({ ...accentVars, ...surfaceVars, ...radiusVars, ...blurVars })) {
+	const allVars: Record<string, string> = {
+		...accentVars,
+		...surfaceVars,
+		...radiusVars,
+		...blurVars,
+		'--tv-font-size': scale
+	};
+
+	for (const [k, v] of Object.entries(allVars)) {
 		root.setProperty(k, v);
 	}
-	root.setProperty('--tv-font-size', scale);
+
+	const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+	if (themeColorMeta && surfaceVars['--tv-neutral-950']) {
+		themeColorMeta.setAttribute('content', surfaceVars['--tv-neutral-950']);
+	}
+
+	try {
+		localStorage.setItem(VARS_STORAGE_KEY, JSON.stringify(allVars));
+	} catch {}
+
 	updateFavicon(accentVars, surfaceVars);
 }
 

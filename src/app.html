@@ -8,6 +8,20 @@
 		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 		<meta name="theme-color" content="#0a0a0a" />
 		<meta name="color-scheme" content="dark" />
+		<script>
+			try {
+				var raw = localStorage.getItem('traxvault_theme_vars_v1');
+				if (raw) {
+					var vars = JSON.parse(raw);
+					var root = document.documentElement.style;
+					for (var k in vars) root.setProperty(k, vars[k]);
+					if (vars['--tv-neutral-950']) {
+						var m = document.querySelector('meta[name="theme-color"]');
+						if (m) m.setAttribute('content', vars['--tv-neutral-950']);
+					}
+				}
+			} catch (e) {}
+		</script>
 		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 		<title>Trax Vault - Music Quality & Lyrics Tracker</title>
 		%sveltekit.head%
