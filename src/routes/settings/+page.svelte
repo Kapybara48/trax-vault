@@ -268,6 +268,7 @@
 	// Custom Role Modal State
 	let showRoleModal = $state(false);
 	let editingRoleId = $state<number | null>(null);
+	let editingRoleSystemKey = $state<'admin' | 'user' | null>(null);
 	let roleName = $state('');
 	let roleDesc = $state('');
 	let rolePerms = $state<RolePermissions>({ ...EMPTY_PERMISSIONS });
@@ -276,13 +277,14 @@
 
 	const assignableRoleOptions = $derived.by(() => {
 		const opts: Array<{ value: string; label: string }> = [
-			{ value: 'user', label: 'User (Player & Requests)' }
+			{ value: 'user', label: 'User' }
 		];
 		for (const r of rolesList) {
-			opts.push({ value: `custom:${r.id}`, label: `Role: ${r.name}` });
+			if (r.system_key) continue;
+			opts.push({ value: `custom:${r.id}`, label: r.name });
 		}
 		if (data.isOwner) {
-			opts.push({ value: 'admin', label: 'Full Admin (All Access)' });
+			opts.push({ value: 'admin', label: 'Admin' });
 		}
 		return opts;
 	});
@@ -316,6 +318,7 @@
 
 	function openCreateRoleModal() {
 		editingRoleId = null;
+		editingRoleSystemKey = null;
 		roleName = '';
 		roleDesc = '';
 		rolePerms = { ...EMPTY_PERMISSIONS };
@@ -325,6 +328,7 @@
 
 	function openEditRoleModal(role: CustomRole) {
 		editingRoleId = role.id;
+		editingRoleSystemKey = role.system_key ?? null;
 		roleName = role.name;
 		roleDesc = role.description || '';
 		rolePerms = { ...EMPTY_PERMISSIONS, ...role.permissions };
@@ -983,7 +987,7 @@
 					</div>
 				</div>
 
-				<!-- Custom Roles Management Card -->
+				<!-- Roles & Permissions Management Card -->
 				<div class="rounded-lg border border-neutral-800 bg-neutral-900/60 p-6 sm:p-8 backdrop-blur-xl shadow-xl">
 					<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-neutral-800/80 pb-5 mb-6">
 						<div class="flex items-center gap-3">
@@ -992,12 +996,12 @@
 							</div>
 							<div>
 								<div class="flex items-center gap-2">
-									<h2 class="text-base font-bold text-white">Custom Roles</h2>
+									<h2 class="text-base font-bold text-white">Roles &amp; Permissions</h2>
 									<span class="rounded-full bg-neutral-800 px-2 py-0.5 text-[10px] font-semibold text-neutral-400">
-										{rolesList.length} defined
+										{rolesList.length} total
 									</span>
 								</div>
-								<p class="text-xs text-neutral-400">Create reusable permission sets and assign them to users without granting full Admin access</p>
+								<p class="text-xs text-neutral-400">Inspect or edit default Admin &amp; User permissions, or create custom roles</p>
 							</div>
 						</div>
 
@@ -1011,42 +1015,41 @@
 						</button>
 					</div>
 
-					{#if rolesList.length === 0}
-						<div class="rounded-lg border border-dashed border-neutral-800 bg-neutral-950/40 p-8 text-center space-y-2">
-							<p class="text-xs font-semibold text-neutral-300">No custom roles yet</p>
-							<p class="text-[11px] text-neutral-500 max-w-md mx-auto">
-								Create roles like "Curator", "Uploader", or "Lyrics Editor" to grant friends specific tabs and tools while keeping your Owner account protected.
-							</p>
-						</div>
-					{:else}
-						<div class="space-y-3">
-							{#each rolesList as role (role.id)}
-								{@const enabledDefs = PERMISSION_DEFS.filter((d) => role.permissions[d.key])}
-								<div class="p-4 rounded-lg border border-neutral-800/80 bg-neutral-950/50 hover:bg-neutral-950/80 transition flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-									<div class="space-y-2 min-w-0">
-										<div class="flex items-center gap-2">
-											<span class="text-sm font-bold text-white">{role.name}</span>
-											<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-400">
-												{enabledDefs.length} / {PERMISSION_DEFS.length} permissions
+					<div class="space-y-3">
+						{#each rolesList as role (role.id)}
+							{@const enabledDefs = PERMISSION_DEFS.filter((d) => role.permissions[d.key])}
+							{@const isBuiltIn = Boolean(role.system_key)}
+							{@const canEditRole = role.system_key !== 'admin' || data.isOwner}
+							<div class="p-4 rounded-lg border border-neutral-800/80 bg-neutral-950/50 hover:bg-neutral-950/80 transition flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+								<div class="space-y-2 min-w-0">
+									<div class="flex flex-wrap items-center gap-2">
+										<span class="text-sm font-bold text-white">{role.name}</span>
+										{#if isBuiltIn}
+											<span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-neutral-800/90 text-neutral-300 border border-neutral-700/80">
+												Default
 											</span>
-										</div>
-										{#if role.description}
-											<p class="text-xs text-neutral-400">{role.description}</p>
 										{/if}
-										<div class="flex flex-wrap gap-1.5 pt-0.5">
-											{#if enabledDefs.length === 0}
-												<span class="text-[11px] text-neutral-500 italic">Player &amp; Requests only (no extra permissions)</span>
-											{:else}
-												{#each enabledDefs as def}
-													<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-950/70 text-emerald-300 border border-emerald-700/40">
-														{def.label}
-													</span>
-												{/each}
-											{/if}
-										</div>
+										<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-400">
+											{enabledDefs.length} / {PERMISSION_DEFS.length} permissions
+										</span>
 									</div>
+									{#if role.description}
+										<p class="text-xs text-neutral-400">{role.description}</p>
+									{/if}
+									<div class="flex flex-wrap gap-1.5 pt-0.5">
+										<span class="px-2 py-0.5 rounded text-[10px] font-medium bg-neutral-900 text-neutral-400 border border-neutral-800">
+											Player, Stats &amp; Requests
+										</span>
+										{#each enabledDefs as def}
+											<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-950/70 text-emerald-300 border border-emerald-700/40">
+												{def.label}
+											</span>
+										{/each}
+									</div>
+								</div>
 
-									<div class="flex items-center gap-2 shrink-0 self-end sm:self-start">
+								<div class="flex items-center gap-2 shrink-0 self-end sm:self-start">
+									{#if canEditRole}
 										<button
 											type="button"
 											onclick={() => openEditRoleModal(role)}
@@ -1055,6 +1058,13 @@
 											<Pencil class="h-3.5 w-3.5" />
 											<span>Edit</span>
 										</button>
+									{:else}
+										<span class="inline-flex items-center gap-1 text-[11px] text-neutral-500 italic px-2 py-1">
+											<Lock class="h-3 w-3" />
+											Owner Only
+										</span>
+									{/if}
+									{#if !isBuiltIn}
 										<button
 											type="button"
 											onclick={() => handleDeleteRole(role)}
@@ -1063,11 +1073,11 @@
 										>
 											<Trash2 class="h-3.5 w-3.5" />
 										</button>
-									</div>
+									{/if}
 								</div>
-							{/each}
-						</div>
-					{/if}
+							</div>
+						{/each}
+					</div>
 				</div>
 
 			<!-- TAB 2: ACCOUNT & SECURITY -->
@@ -2216,7 +2226,9 @@
 							<Shield class="h-5 w-5" />
 						</div>
 						<div>
-							<h3 class="text-base font-bold text-white">{editingRoleId ? 'Edit Custom Role' : 'Create Custom Role'}</h3>
+							<h3 class="text-base font-bold text-white">
+								{editingRoleId ? `Edit ${editingRoleSystemKey ? 'Default ' : ''}Role` : 'Create Role'}
+							</h3>
 							<p class="text-[11px] text-neutral-400">Choose exactly which sections &amp; actions this role can access</p>
 						</div>
 					</div>
@@ -2249,9 +2261,10 @@
 									required
 									minlength="2"
 									maxlength="40"
+									disabled={Boolean(editingRoleSystemKey)}
 									bind:value={roleName}
 									placeholder="e.g. Curator, Lyrics Editor"
-									class="w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs sm:text-sm text-neutral-100 placeholder-neutral-500 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+									class="w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs sm:text-sm text-neutral-100 placeholder-neutral-500 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed"
 								/>
 							</div>
 							<div>

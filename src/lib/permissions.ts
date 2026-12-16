@@ -16,6 +16,7 @@ export interface CustomRole {
 	name: string;
 	description: string;
 	permissions: RolePermissions;
+	system_key?: 'admin' | 'user' | null;
 	created_at?: string;
 	updated_at?: string;
 }

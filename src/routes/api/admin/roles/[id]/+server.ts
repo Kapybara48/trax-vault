@@ -16,14 +16,21 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
 		return json({ error: 'Invalid JSON request' }, { status: 400 });
 	}
 
-	const result = updateCustomRole(id, {
-		name: body.name !== undefined ? String(body.name) : undefined,
-		description: body.description !== undefined ? String(body.description) : undefined,
-		permissions: body.permissions !== undefined ? body.permissions : undefined
-	});
+	const requestingIsOwner = Boolean(locals.authDisabled || locals.user.is_owner === 1);
+
+	const result = updateCustomRole(
+		id,
+		{
+			name: body.name !== undefined ? String(body.name) : undefined,
+			description: body.description !== undefined ? String(body.description) : undefined,
+			permissions: body.permissions !== undefined ? body.permissions : undefined
+		},
+		requestingIsOwner
+	);
 
 	if (result.error || !result.role) {
-		return json({ error: result.error || 'Failed to update role' }, { status: 400 });
+		const status = /Only the server Owner/i.test(result.error || '') ? 403 : 400;
+		return json({ error: result.error || 'Failed to update role' }, { status });
 	}
 
 	return json({ success: true, role: result.role });
@@ -37,8 +44,11 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
 	const id = parseInt(params.id || '', 10);
 	if (isNaN(id)) return json({ error: 'Invalid role ID' }, { status: 400 });
 
-	const deleted = deleteCustomRole(id);
-	if (!deleted) return json({ error: 'Role not found' }, { status: 404 });
+	const result = deleteCustomRole(id);
+	if (!result.deleted) {
+		const status = /not found/i.test(result.error || '') ? 404 : 400;
+		return json({ error: result.error || 'Failed to delete role' }, { status });
+	}
 
 	return json({ success: true });
 };

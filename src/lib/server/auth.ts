@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { db, getCustomRoleById } from '$lib/server/db.js';
+import { db, getCustomRoleById, getRoleBySystemKey } from '$lib/server/db.js';
 import { persistUserSubsonicSecret } from './subsonic/crypto.js';
 import { ALL_PERMISSIONS, EMPTY_PERMISSIONS, type RolePermissions } from '$lib/permissions.js';
 
@@ -16,14 +16,19 @@ export interface User {
 export function getEffectivePermissions(user: User | null, authDisabled = false): RolePermissions {
 	if (authDisabled) return { ...ALL_PERMISSIONS };
 	if (!user) return { ...EMPTY_PERMISSIONS };
-	if (user.is_owner === 1 || user.role === 'admin') {
+	if (user.is_owner === 1) {
 		return { ...ALL_PERMISSIONS };
+	}
+	if (user.role === 'admin') {
+		const adminRole = getRoleBySystemKey('admin');
+		return adminRole ? { ...adminRole.permissions } : { ...ALL_PERMISSIONS };
 	}
 	if (user.custom_role_id) {
 		const role = getCustomRoleById(user.custom_role_id);
 		if (role) return { ...role.permissions };
 	}
-	return { ...EMPTY_PERMISSIONS };
+	const userRole = getRoleBySystemKey('user');
+	return userRole ? { ...userRole.permissions } : { ...EMPTY_PERMISSIONS };
 }
 
 export const SESSION_COOKIE_NAME = 'vault_session';
