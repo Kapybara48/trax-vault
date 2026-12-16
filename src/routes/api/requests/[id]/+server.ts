@@ -18,9 +18,9 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
 		return json({ error: 'Music requests are currently disabled.' }, { status: 403 });
 	}
 
-	const isAdmin = Boolean(locals.authDisabled || user.role === 'admin');
-	if (!isAdmin) {
-		return json({ error: 'Admin access required' }, { status: 403 });
+	const canManageRequests = Boolean(locals.permissions?.manage_requests);
+	if (!canManageRequests) {
+		return json({ error: 'Manage Requests permission required' }, { status: 403 });
 	}
 
 	const id = Number(params.id);
@@ -61,8 +61,8 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
 	const existing = getMusicRequestById(id);
 	if (!existing) return json({ error: 'Request not found' }, { status: 404 });
 
-	const isAdmin = Boolean(locals.authDisabled || user.role === 'admin');
-	if (!isAdmin) {
+	const canManageRequests = Boolean(locals.permissions?.manage_requests);
+	if (!canManageRequests) {
 		// Regular users can only delete their own pending requests
 		if (existing.user_id !== user.id || existing.status !== 'pending') {
 			return json({ error: 'You can only cancel your own pending requests.' }, { status: 403 });

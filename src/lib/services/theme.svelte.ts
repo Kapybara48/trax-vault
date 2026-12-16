@@ -1,6 +1,6 @@
 export type AccentPreset = 'emerald' | 'cyan' | 'violet' | 'rose' | 'amber' | 'blue' | 'mono';
 export type SurfacePreset = 'obsidian' | 'oled' | 'midnight' | 'charcoal';
-export type RadiusPreset = 'sharp' | 'compact' | 'default' | 'soft';
+export type RadiusPreset = 'none' | 'sharp' | 'compact' | 'default' | 'soft';
 export type BlurPreset = 'full' | 'subtle' | 'none';
 export type ScalePreset = 'compact' | 'default' | 'large';
 
@@ -247,6 +247,17 @@ export const SURFACE_PRESETS: Record<
 };
 
 export const RADIUS_PRESETS: Record<RadiusPreset, { label: string; vars: Record<string, string> }> = {
+	none: {
+		label: 'None (0px)',
+		vars: {
+			'--tv-radius-sm': '0px',
+			'--tv-radius-md': '0px',
+			'--tv-radius-lg': '0px',
+			'--tv-radius-xl': '0px',
+			'--tv-radius-2xl': '0px',
+			'--tv-radius-3xl': '0px'
+		}
+	},
 	sharp: {
 		label: 'Sharp',
 		vars: {

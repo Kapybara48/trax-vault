@@ -2,7 +2,7 @@ import { redirect, fail } from '@sveltejs/kit';
 import type { PageServerLoad, Actions } from './$types.js';
 import { getUserById, changePassword, verifyPassword, getAllUsers, isRegistrationDisabled } from '$lib/server/auth.js';
 import { persistUserSubsonicSecret } from '$lib/server/subsonic/crypto.js';
-import { db, getSystemMetadata, isRequestsEnabled, isRequestsDisabledByEnv } from '$lib/server/db.js';
+import { db, getSystemMetadata, isRequestsEnabled, isRequestsDisabledByEnv, getCustomRoles } from '$lib/server/db.js';
 import { APP_VERSION, CURRENT_SCHEMA_VERSION, MIN_COMPATIBLE_VERSION } from '$lib/version.js';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
@@ -19,17 +19,22 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		? (db.prepare('SELECT subsonic_secret FROM users WHERE id = ?').get(locals.user.id) as { subsonic_secret?: string })
 		: null;
 
-	const isAdmin = Boolean(locals.authDisabled || locals.user.role === 'admin');
-	const totalUsers = isAdmin
+	const canManageUsers = Boolean(locals.permissions?.manage_users);
+	const canManageSystem = Boolean(locals.permissions?.manage_system);
+	const isOwner = Boolean(locals.authDisabled || locals.user.is_owner === 1);
+	const totalUsers = canManageUsers
 		? (db.prepare('SELECT COUNT(*) as count FROM users').get() as { count: number })?.count || 0
 		: 0;
 	const subsonicUrl = `${url.protocol}//${url.host}`;
 	const serverBaseUrl = `${url.protocol}//${url.host}`;
 	const registrationDisabled = isRegistrationDisabled();
-	const allUsers = isAdmin && locals.user.id ? getAllUsers() : [];
+	const allUsers = canManageUsers && locals.user.id ? getAllUsers() : [];
+	const customRoles = canManageUsers ? getCustomRoles() : [];
 
 	return {
 		account: userDetails || locals.user,
+		permissions: locals.permissions,
+		isOwner,
 		activeSessionsCount,
 		totalUsers,
 		hasSubsonicSecret: !!userRow?.subsonic_secret,
@@ -40,13 +45,14 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		requestsEnabled: isRequestsEnabled(),
 		requestsDisabledByEnv: isRequestsDisabledByEnv(),
 		users: allUsers,
+		customRoles,
 		versionInfo: {
 			appVersion: APP_VERSION,
 			schemaVersion: CURRENT_SCHEMA_VERSION,
 			minCompatibleVersion: MIN_COMPATIBLE_VERSION,
-			metadata: isAdmin ? getSystemMetadata() : {}
+			metadata: canManageSystem ? getSystemMetadata() : {}
 		},
-		env: isAdmin
+		env: canManageSystem
 			? {
 					dataDir: process.env.DATA_DIR || './data',
 					musicDir: process.env.MUSIC_DIR || process.env.MUSIC_PATH || './music',

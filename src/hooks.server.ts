@@ -1,7 +1,14 @@
 import { redirect, json, type RequestEvent } from '@sveltejs/kit';
 import dns from 'node:dns';
 import net from 'node:net';
-import { isAuthDisabled, hasAnyUser, validateSession, SESSION_COOKIE_NAME } from '$lib/server/auth.js';
+import {
+	isAuthDisabled,
+	hasAnyUser,
+	validateSession,
+	getEffectivePermissions,
+	SESSION_COOKIE_NAME
+} from '$lib/server/auth.js';
+import { EMPTY_PERMISSIONS, type RolePermissions } from '$lib/permissions.js';
 import { backfillTrackBitrates, syncLibraryFromDisk, scanLibraryDirectory } from '$lib/server/scanner.js';
 
 // Prioritize IPv4 over IPv6 in Node.js DNS resolution and disable Happy Eyeballs autoSelectFamily
@@ -85,6 +92,97 @@ function isNonAdminAllowedApi(path: string, method: string): boolean {
 	return false;
 }
 
+function isAllowedApiForPermissions(path: string, method: string, perms: RolePermissions): boolean {
+	if (isNonAdminAllowedApi(path, method)) return true;
+
+	// Vault / Albums / Track edits
+	if (path.startsWith('/api/albums') || path.startsWith('/api/musicbrainz')) {
+		return perms.view_vault || perms.manage_fixer;
+	}
+	if (/^\/api\/tracks\/\d+\/lyrics$/.test(path)) {
+		return perms.manage_lrc || perms.view_vault || perms.manage_fixer;
+	}
+	if (path.startsWith('/api/lyrics')) {
+		return perms.manage_lrc || perms.view_vault;
+	}
+	if (path.startsWith('/api/tracks')) {
+		return perms.view_vault || perms.manage_fixer || perms.manage_uploads;
+	}
+	// Fixer
+	if (path.startsWith('/api/issues') || path.startsWith('/api/fixer-rules')) {
+		return perms.manage_fixer;
+	}
+	// Scanner & Artist enrichment
+	if (
+		path.startsWith('/api/library/scan') ||
+		path.startsWith('/api/library/import') ||
+		path.startsWith('/api/library/merge') ||
+		path.startsWith('/api/library/browse') ||
+		path.startsWith('/api/artists/')
+	) {
+		return perms.manage_scan || perms.view_vault;
+	}
+	// Tagger
+	if (path.startsWith('/api/tagger')) {
+		return perms.manage_tagger;
+	}
+	// Uploads & yt-dlp
+	if (
+		path.startsWith('/api/ytdlp') ||
+		path.startsWith('/api/library/quick-upload') ||
+		path.startsWith('/api/library/folders') ||
+		path.startsWith('/api/library/track/upload') ||
+		path.startsWith('/api/library/cover/upload')
+	) {
+		return perms.manage_uploads || perms.view_vault || perms.manage_tagger;
+	}
+	// Requests moderation
+	if (path.startsWith('/api/requests')) {
+		return perms.manage_requests;
+	}
+	// Users & Roles
+	if (path.startsWith('/api/admin/users') || path.startsWith('/api/admin/roles')) {
+		return perms.manage_users;
+	}
+	// System settings
+	if (path.startsWith('/api/settings/')) {
+		return perms.manage_system;
+	}
+
+	return false;
+}
+
+function isAllowedPageForPermissions(path: string, perms: RolePermissions): boolean {
+	if (
+		path === '/player' ||
+		path.startsWith('/player/') ||
+		path === '/stats' ||
+		path.startsWith('/stats/') ||
+		path === '/requests' ||
+		path.startsWith('/requests/') ||
+		path === '/settings' ||
+		path.startsWith('/settings/')
+	) {
+		return true;
+	}
+	if (path === '/' || path.startsWith('/album/') || path === '/add' || path.startsWith('/add/')) {
+		return perms.view_vault;
+	}
+	if (path === '/issues' || path.startsWith('/issues/')) {
+		return perms.manage_fixer;
+	}
+	if (path === '/lrc-maker' || path.startsWith('/lrc-maker/')) {
+		return perms.manage_lrc;
+	}
+	if (path === '/scan' || path.startsWith('/scan/')) {
+		return perms.manage_scan;
+	}
+	if (path === '/tagger' || path.startsWith('/tagger/')) {
+		return perms.manage_tagger;
+	}
+	return false;
+}
+
 export async function handle({
 	event,
 	resolve
@@ -121,7 +219,8 @@ export async function handle({
 
 	// If auth is globally disabled via environment variable
 	if (authDisabled) {
-		event.locals.user = { id: 1, username: 'admin', role: 'admin' };
+		event.locals.user = { id: 1, username: 'admin', role: 'admin', is_owner: 1, custom_role_id: null };
+		event.locals.permissions = getEffectivePermissions(event.locals.user, true);
 		if (path === '/login' || path === '/setup' || path === '/register') {
 			throw redirect(303, '/');
 		}
@@ -145,6 +244,7 @@ export async function handle({
 			throw redirect(303, '/setup');
 		}
 		event.locals.user = null;
+		event.locals.permissions = { ...EMPTY_PERMISSIONS };
 		return resolve(event);
 	}
 
@@ -154,32 +254,25 @@ export async function handle({
 	const sessionId = event.cookies.get(SESSION_COOKIE_NAME) || bearerToken;
 	const user = sessionId ? validateSession(sessionId) : null;
 	event.locals.user = user;
+	event.locals.permissions = getEffectivePermissions(user, false);
 
 	// If user is logged in
 	if (user) {
-		const isAdmin = user.role === 'admin';
+		const isFullAdmin = user.is_owner === 1 || user.role === 'admin';
+		const perms = event.locals.permissions;
 
 		if (path === '/login' || path === '/setup' || path === '/register') {
-			throw redirect(303, isAdmin ? '/' : '/player');
+			throw redirect(303, perms.view_vault ? '/' : '/player');
 		}
 
-		// Non-admin users can ONLY access /player, /stats, /settings (account-only), and player-related APIs
-		if (!isAdmin) {
+		// Granular permission check for non-full-admin users (including custom roles)
+		if (!isFullAdmin) {
 			if (path.startsWith('/api/')) {
-				if (!isNonAdminAllowedApi(path, event.request.method)) {
-					return json({ error: 'Forbidden. Admin access required.' }, { status: 403 });
+				if (!isAllowedApiForPermissions(path, event.request.method, perms)) {
+					return json({ error: 'Forbidden. Insufficient permissions.' }, { status: 403 });
 				}
 			} else {
-				const isAllowedPage =
-					path === '/player' ||
-					path.startsWith('/player/') ||
-					path === '/stats' ||
-					path.startsWith('/stats/') ||
-					path === '/requests' ||
-					path.startsWith('/requests/') ||
-					path === '/settings' ||
-					path.startsWith('/settings/');
-				if (!isAllowedPage) {
+				if (!isAllowedPageForPermissions(path, perms)) {
 					throw redirect(303, '/player');
 				}
 			}

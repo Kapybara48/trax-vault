@@ -35,8 +35,17 @@
 		ArrowDownCircle,
 		RefreshCw,
 		Palette,
-		RotateCcw
+		RotateCcw,
+		Crown,
+		Pencil,
+		Plus
 	} from '@lucide/svelte';
+	import {
+		PERMISSION_DEFS,
+		EMPTY_PERMISSIONS,
+		type CustomRole,
+		type RolePermissions
+	} from '$lib/permissions.js';
 	import { confirmAction, alertAction } from '$lib/services/dialog.svelte.js';
 	import { offlineStorage } from '$lib/services/offline.svelte.js';
 	import {
@@ -57,9 +66,9 @@
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
-	// Active Tab State (Default: 'users' for admins, 'account' for regular users)
+	// Active Tab State (Default: 'users' if allowed to manage users, otherwise 'account')
 	let activeTab = $state<'users' | 'account' | 'appearance' | 'subsonic' | 'system'>(
-		data.account?.role === 'admin' ? 'users' : 'account'
+		data.permissions?.manage_users ? 'users' : 'account'
 	);
 
 	// Music Requests feature toggle state
@@ -235,20 +244,149 @@
 		}, 2000);
 	}
 
-	// Multi-User Management State
+	// Multi-User & Custom Roles Management State
 	let usersList = $state<any[]>(data.users || []);
+	let rolesList = $state<CustomRole[]>(data.customRoles || []);
 	$effect(() => {
 		if (data.users) {
 			usersList = [...data.users];
+		}
+	});
+	$effect(() => {
+		if (data.customRoles) {
+			rolesList = [...data.customRoles];
 		}
 	});
 
 	let showAddUserModal = $state(false);
 	let newUsername = $state('');
 	let newUserPassword = $state('');
-	let newUserRole = $state<'user' | 'admin'>('user');
+	let newUserRoleSelection = $state<string>('user');
 	let isAddingUser = $state(false);
 	let addUserError = $state<string | null>(null);
+
+	// Custom Role Modal State
+	let showRoleModal = $state(false);
+	let editingRoleId = $state<number | null>(null);
+	let roleName = $state('');
+	let roleDesc = $state('');
+	let rolePerms = $state<RolePermissions>({ ...EMPTY_PERMISSIONS });
+	let isSavingRole = $state(false);
+	let roleModalError = $state<string | null>(null);
+
+	const assignableRoleOptions = $derived.by(() => {
+		const opts: Array<{ value: string; label: string }> = [
+			{ value: 'user', label: 'User (Player & Requests)' }
+		];
+		for (const r of rolesList) {
+			opts.push({ value: `custom:${r.id}`, label: `Role: ${r.name}` });
+		}
+		if (data.isOwner) {
+			opts.push({ value: 'admin', label: 'Full Admin (All Access)' });
+		}
+		return opts;
+	});
+
+	function getUserRoleSelection(u: any): string {
+		if (u.role === 'admin') return 'admin';
+		if (u.custom_role_id) return `custom:${u.custom_role_id}`;
+		return 'user';
+	}
+
+	function parseRoleSelection(sel: string): { role: 'user' | 'admin'; customRoleId: number | null } {
+		if (sel === 'admin') return { role: 'admin', customRoleId: null };
+		if (sel.startsWith('custom:')) {
+			const id = Number(sel.slice(7));
+			return { role: 'user', customRoleId: Number.isFinite(id) ? id : null };
+		}
+		return { role: 'user', customRoleId: null };
+	}
+
+	async function fetchRoles() {
+		try {
+			const res = await fetch('/api/admin/roles');
+			if (res.ok) {
+				const json = await res.json();
+				rolesList = json.roles || [];
+			}
+		} catch (err) {
+			console.error('Failed to refresh roles:', err);
+		}
+	}
+
+	function openCreateRoleModal() {
+		editingRoleId = null;
+		roleName = '';
+		roleDesc = '';
+		rolePerms = { ...EMPTY_PERMISSIONS };
+		roleModalError = null;
+		showRoleModal = true;
+	}
+
+	function openEditRoleModal(role: CustomRole) {
+		editingRoleId = role.id;
+		roleName = role.name;
+		roleDesc = role.description || '';
+		rolePerms = { ...EMPTY_PERMISSIONS, ...role.permissions };
+		roleModalError = null;
+		showRoleModal = true;
+	}
+
+	async function handleSaveRole(e: SubmitEvent) {
+		e.preventDefault();
+		roleModalError = null;
+		if (!roleName.trim() || roleName.trim().length < 2) {
+			roleModalError = 'Role name must be at least 2 characters';
+			return;
+		}
+		isSavingRole = true;
+		try {
+			const url = editingRoleId ? `/api/admin/roles/${editingRoleId}` : '/api/admin/roles';
+			const method = editingRoleId ? 'PATCH' : 'POST';
+			const res = await fetch(url, {
+				method,
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					name: roleName.trim(),
+					description: roleDesc.trim(),
+					permissions: rolePerms
+				})
+			});
+			const json = await res.json();
+			if (!res.ok) {
+				roleModalError = json.error || 'Failed to save role';
+				return;
+			}
+			showRoleModal = false;
+			await Promise.all([fetchRoles(), fetchUsers()]);
+		} catch (err: any) {
+			roleModalError = err.message || 'Network error occurred';
+		} finally {
+			isSavingRole = false;
+		}
+	}
+
+	async function handleDeleteRole(role: CustomRole) {
+		const confirmed = await confirmAction({
+			title: 'Delete Custom Role',
+			message: `Delete role "${role.name}"? Any users assigned to this role will revert to standard User access.`,
+			confirmText: 'Delete Role',
+			danger: true
+		});
+		if (!confirmed) return;
+
+		try {
+			const res = await fetch(`/api/admin/roles/${role.id}`, { method: 'DELETE' });
+			const json = await res.json();
+			if (!res.ok) {
+				await alertAction(json.error || 'Failed to delete role', 'Error');
+				return;
+			}
+			await Promise.all([fetchRoles(), fetchUsers()]);
+		} catch (err: any) {
+			await alertAction(err.message || 'Network error', 'Error');
+		}
+	}
 
 	let showResetPwModal = $state(false);
 	let resetTargetUser = $state<{ id: number; username: string } | null>(null);
@@ -283,13 +421,15 @@
 		}
 		isAddingUser = true;
 		try {
+			const parsed = parseRoleSelection(newUserRoleSelection);
 			const res = await fetch('/api/admin/users', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					username: newUsername.trim(),
 					password: newUserPassword,
-					role: newUserRole
+					role: parsed.role,
+					customRoleId: parsed.customRoleId
 				})
 			});
 			const json = await res.json();
@@ -299,7 +439,7 @@
 			}
 			newUsername = '';
 			newUserPassword = '';
-			newUserRole = 'user';
+			newUserRoleSelection = 'user';
 			showAddUserModal = false;
 			await fetchUsers();
 		} catch (err: any) {
@@ -309,12 +449,16 @@
 		}
 	}
 
-	async function handleToggleRole(targetUser: any) {
-		const newRole = targetUser.role === 'admin' ? 'user' : 'admin';
+	async function handleAssignUserRole(targetUser: any, nextSelection: string) {
+		const currentSelection = getUserRoleSelection(targetUser);
+		if (nextSelection === currentSelection) return;
+
+		const parsed = parseRoleSelection(nextSelection);
+		const label = assignableRoleOptions.find((o) => o.value === nextSelection)?.label || nextSelection;
 		const confirmed = await confirmAction({
 			title: 'Change User Role',
-			message: `Change role of "${targetUser.username}" to ${newRole.toUpperCase()}?`,
-			confirmText: 'Change Role'
+			message: `Assign "${targetUser.username}" to ${label}?`,
+			confirmText: 'Update Role'
 		});
 		if (!confirmed) return;
 
@@ -322,7 +466,10 @@
 			const res = await fetch(`/api/admin/users/${targetUser.id}`, {
 				method: 'PATCH',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ role: newRole })
+				body: JSON.stringify({
+					role: parsed.role,
+					customRoleId: parsed.customRoleId
+				})
 			});
 			const json = await res.json();
 			if (!res.ok) {
@@ -530,7 +677,7 @@
 		<div class="w-full md:w-64 lg:w-72 shrink-0">
 			<!-- Mobile Horizontal Switcher -->
 			<div class="flex items-center gap-1.5 overflow-x-auto pb-2 md:hidden">
-				{#if data.account?.role === 'admin'}
+				{#if data.permissions?.manage_users}
 					<button
 						type="button"
 						onclick={() => (activeTab = 'users')}
@@ -572,7 +719,7 @@
 					<Radio class="w-4 h-4" />
 					<span>Subsonic</span>
 				</button>
-				{#if data.account?.role === 'admin'}
+				{#if data.permissions?.manage_system}
 					<button
 						type="button"
 						onclick={() => (activeTab = 'system')}
@@ -588,7 +735,7 @@
 
 			<!-- Desktop Vertical List -->
 			<div class="hidden md:flex flex-col gap-1.5 p-2 rounded-lg border border-neutral-800 bg-neutral-900/60 backdrop-blur-xl">
-				{#if data.account?.role === 'admin'}
+				{#if data.permissions?.manage_users}
 					<button
 						type="button"
 						onclick={() => (activeTab = 'users')}
@@ -601,8 +748,8 @@
 								<Users class="w-4 h-4" />
 							</div>
 							<div>
-								<div class="text-xs font-semibold {activeTab === 'users' ? 'text-white' : 'text-neutral-200'}">Users</div>
-								<div class="text-[10px] text-neutral-500">Accounts & roles</div>
+								<div class="text-xs font-semibold {activeTab === 'users' ? 'text-white' : 'text-neutral-200'}">Users &amp; Roles</div>
+								<div class="text-[10px] text-neutral-500">Accounts &amp; permissions</div>
 							</div>
 						</div>
 						<span class="text-[10px] font-bold px-2 py-0.5 rounded-full {activeTab === 'users' ? 'bg-emerald-500/30 text-emerald-300 border border-emerald-500/50' : 'bg-neutral-800 text-neutral-400'}">
@@ -665,7 +812,7 @@
 					</div>
 				</button>
 
-				{#if data.account?.role === 'admin'}
+				{#if data.permissions?.manage_system}
 					<button
 						type="button"
 						onclick={() => (activeTab = 'system')}
@@ -689,8 +836,8 @@
 
 		<!-- Right Detail View: Full Settings of Selected Tab -->
 		<div class="flex-1 min-w-0 w-full space-y-6">
-			<!-- TAB 1: USERS (DEFAULT FOR ADMINS) -->
-			{#if activeTab === 'users' && data.account?.role === 'admin'}
+			<!-- TAB 1: USERS & CUSTOM ROLES -->
+			{#if activeTab === 'users' && data.permissions?.manage_users}
 				<div class="rounded-lg border border-neutral-800 bg-neutral-900/60 p-6 sm:p-8 backdrop-blur-xl shadow-xl">
 					<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-neutral-800/80 pb-5 mb-6">
 						<div class="flex items-center gap-3">
@@ -704,7 +851,7 @@
 										{usersList.length} total
 									</span>
 								</div>
-								<p class="text-xs text-neutral-400">Manage user logins, roles, and Subsonic streaming privileges</p>
+								<p class="text-xs text-neutral-400">Manage user logins, custom roles, and Subsonic streaming privileges</p>
 							</div>
 						</div>
 
@@ -727,7 +874,7 @@
 
 							<button
 								type="button"
-								onclick={() => { showAddUserModal = true; addUserError = null; }}
+								onclick={() => { showAddUserModal = true; addUserError = null; newUserRoleSelection = 'user'; }}
 								class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-md shadow-emerald-950 transition cursor-pointer"
 							>
 								<UserPlus class="h-3.5 w-3.5" />
@@ -739,17 +886,34 @@
 					<!-- Users List -->
 					<div class="space-y-3">
 						{#each usersList as u (u.id)}
+							{@const isTargetOwner = u.is_owner === 1}
+							{@const canModifyTarget = u.id !== data.account?.id && !isTargetOwner && (u.role !== 'admin' || data.isOwner)}
 							<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between p-3.5 sm:p-4 rounded-lg border border-neutral-800/80 bg-neutral-950/50 hover:bg-neutral-950/80 transition gap-3">
 								<div class="flex items-center gap-3">
-									<div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md font-bold text-xs uppercase {u.role === 'admin' ? 'bg-emerald-950 text-emerald-300 border border-emerald-600/40' : 'bg-neutral-800 text-neutral-300 border border-neutral-700'}">
+									<div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md font-bold text-xs uppercase {isTargetOwner ? 'bg-amber-950/80 text-amber-300 border border-amber-500/50' : u.role === 'admin' ? 'bg-emerald-950 text-emerald-300 border border-emerald-600/40' : u.custom_role_name ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-700/40' : 'bg-neutral-800 text-neutral-300 border border-neutral-700'}">
 										{u.username.slice(0, 2)}
 									</div>
 									<div>
-										<div class="flex items-center gap-2">
+										<div class="flex flex-wrap items-center gap-1.5">
 											<span class="text-sm font-semibold text-neutral-100">{u.username}</span>
-											<span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider {u.role === 'admin' ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-600/40' : 'bg-neutral-800 text-neutral-400 border border-neutral-700'}">
-												{u.role}
-											</span>
+											{#if isTargetOwner}
+												<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-950/80 text-amber-300 border border-amber-500/50">
+													<Crown class="h-3 w-3" />
+													Owner
+												</span>
+											{:else if u.role === 'admin'}
+												<span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-emerald-950/80 text-emerald-300 border border-emerald-600/40">
+													Admin
+												</span>
+											{:else if u.custom_role_name}
+												<span class="px-2 py-0.5 rounded text-[10px] font-bold tracking-wider bg-emerald-950/60 text-emerald-300 border border-emerald-700/40">
+													{u.custom_role_name}
+												</span>
+											{:else}
+												<span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-neutral-800 text-neutral-400 border border-neutral-700">
+													User
+												</span>
+											{/if}
 											{#if u.id === data.account?.id}
 												<span class="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-neutral-800 text-neutral-400">
 													You
@@ -776,15 +940,14 @@
 
 								<!-- User Actions -->
 								<div class="flex items-center gap-2 self-end sm:self-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-neutral-800/60 w-full sm:w-auto justify-end">
-									{#if u.id !== data.account?.id}
-										<button
-											type="button"
-											onclick={() => handleToggleRole(u)}
-											class="px-2.5 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-[11px] font-medium text-neutral-300 transition cursor-pointer"
-											title="Toggle administrator privileges"
-										>
-											Make {u.role === 'admin' ? 'User' : 'Admin'}
-										</button>
+									{#if canModifyTarget}
+										<div class="w-44">
+											<CustomSelect
+												value={getUserRoleSelection(u)}
+												onchange={(val) => handleAssignUserRole(u, String(val))}
+												options={assignableRoleOptions}
+											/>
+										</div>
 										<button
 											type="button"
 											onclick={() => openResetPasswordModal(u)}
@@ -801,13 +964,110 @@
 										>
 											<Trash2 class="h-3.5 w-3.5" />
 										</button>
-									{:else}
+									{:else if isTargetOwner}
+										<span class="inline-flex items-center gap-1 text-[11px] text-amber-400/80 font-medium pr-2">
+											<Lock class="h-3 w-3" />
+											Protected Owner
+										</span>
+									{:else if u.id === data.account?.id}
 										<span class="text-[11px] text-neutral-500 italic pr-2">Current Session</span>
+									{:else}
+										<span class="inline-flex items-center gap-1 text-[11px] text-neutral-500 italic pr-2">
+											<Lock class="h-3 w-3" />
+											Owner Only
+										</span>
 									{/if}
 								</div>
 							</div>
 						{/each}
 					</div>
+				</div>
+
+				<!-- Custom Roles Management Card -->
+				<div class="rounded-lg border border-neutral-800 bg-neutral-900/60 p-6 sm:p-8 backdrop-blur-xl shadow-xl">
+					<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-neutral-800/80 pb-5 mb-6">
+						<div class="flex items-center gap-3">
+							<div class="flex h-10 w-10 items-center justify-center rounded-md bg-emerald-950/80 border border-emerald-600/40 text-emerald-400">
+								<Shield class="h-5 w-5" />
+							</div>
+							<div>
+								<div class="flex items-center gap-2">
+									<h2 class="text-base font-bold text-white">Custom Roles</h2>
+									<span class="rounded-full bg-neutral-800 px-2 py-0.5 text-[10px] font-semibold text-neutral-400">
+										{rolesList.length} defined
+									</span>
+								</div>
+								<p class="text-xs text-neutral-400">Create reusable permission sets and assign them to users without granting full Admin access</p>
+							</div>
+						</div>
+
+						<button
+							type="button"
+							onclick={openCreateRoleModal}
+							class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-md shadow-emerald-950 transition cursor-pointer shrink-0"
+						>
+							<Plus class="h-3.5 w-3.5" />
+							<span>New Role</span>
+						</button>
+					</div>
+
+					{#if rolesList.length === 0}
+						<div class="rounded-lg border border-dashed border-neutral-800 bg-neutral-950/40 p-8 text-center space-y-2">
+							<p class="text-xs font-semibold text-neutral-300">No custom roles yet</p>
+							<p class="text-[11px] text-neutral-500 max-w-md mx-auto">
+								Create roles like "Curator", "Uploader", or "Lyrics Editor" to grant friends specific tabs and tools while keeping your Owner account protected.
+							</p>
+						</div>
+					{:else}
+						<div class="space-y-3">
+							{#each rolesList as role (role.id)}
+								{@const enabledDefs = PERMISSION_DEFS.filter((d) => role.permissions[d.key])}
+								<div class="p-4 rounded-lg border border-neutral-800/80 bg-neutral-950/50 hover:bg-neutral-950/80 transition flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+									<div class="space-y-2 min-w-0">
+										<div class="flex items-center gap-2">
+											<span class="text-sm font-bold text-white">{role.name}</span>
+											<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-400">
+												{enabledDefs.length} / {PERMISSION_DEFS.length} permissions
+											</span>
+										</div>
+										{#if role.description}
+											<p class="text-xs text-neutral-400">{role.description}</p>
+										{/if}
+										<div class="flex flex-wrap gap-1.5 pt-0.5">
+											{#if enabledDefs.length === 0}
+												<span class="text-[11px] text-neutral-500 italic">Player &amp; Requests only (no extra permissions)</span>
+											{:else}
+												{#each enabledDefs as def}
+													<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-950/70 text-emerald-300 border border-emerald-700/40">
+														{def.label}
+													</span>
+												{/each}
+											{/if}
+										</div>
+									</div>
+
+									<div class="flex items-center gap-2 shrink-0 self-end sm:self-start">
+										<button
+											type="button"
+											onclick={() => openEditRoleModal(role)}
+											class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-xs font-medium text-neutral-200 transition cursor-pointer"
+										>
+											<Pencil class="h-3.5 w-3.5" />
+											<span>Edit</span>
+										</button>
+										<button
+											type="button"
+											onclick={() => handleDeleteRole(role)}
+											class="p-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900 border border-rose-800/50 text-rose-300 hover:text-white transition cursor-pointer"
+											title="Delete Role"
+										>
+											<Trash2 class="h-3.5 w-3.5" />
+										</button>
+									</div>
+								</div>
+							{/each}
+						</div>
+					{/if}
 				</div>
 
 			<!-- TAB 2: ACCOUNT & SECURITY -->
@@ -830,9 +1090,20 @@
 								<span class="text-[11px] font-medium text-neutral-500 uppercase tracking-wider block mb-1">Username</span>
 								<div class="flex items-center gap-2">
 									<span class="font-bold text-neutral-100 text-sm">{data.account?.username || 'admin'}</span>
-									<span class="rounded-md bg-emerald-950/80 border border-emerald-600/40 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-										{data.account?.role || 'admin'}
-									</span>
+									{#if data.isOwner}
+										<span class="inline-flex items-center gap-1 rounded-md bg-amber-950/80 border border-amber-500/50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+											<Crown class="h-3 w-3" />
+											Owner
+										</span>
+									{:else if data.account?.custom_role_name && data.account?.role !== 'admin'}
+										<span class="rounded-md bg-emerald-950/80 border border-emerald-600/40 px-2 py-0.5 text-[10px] font-bold tracking-wider text-emerald-300">
+											{data.account.custom_role_name}
+										</span>
+									{:else}
+										<span class="rounded-md bg-emerald-950/80 border border-emerald-600/40 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+											{data.account?.role || 'admin'}
+										</span>
+									{/if}
 								</div>
 							</div>
 
@@ -1464,7 +1735,7 @@
 				</div>
 
 			<!-- TAB 4: SYSTEM INFORMATION -->
-			{:else if activeTab === 'system' && data.account?.role === 'admin'}
+			{:else if activeTab === 'system' && data.permissions?.manage_system}
 				<div class="rounded-lg border border-neutral-800 bg-neutral-900/60 p-6 sm:p-8 backdrop-blur-xl shadow-xl space-y-5">
 					<div class="flex items-center gap-3 border-b border-neutral-800/80 pb-5">
 						<div class="flex h-10 w-10 items-center justify-center rounded-md bg-neutral-800 border border-neutral-700 text-emerald-400">
@@ -1707,8 +1978,8 @@
 							/>
 						</div>
 
-						<!-- Music Requests Tab Toggle (Admin) -->
-						{#if data.account?.role === 'admin' || data.authDisabled}
+						<!-- Music Requests Tab Toggle -->
+						{#if data.permissions?.manage_system || data.authDisabled}
 							<div class="p-4 rounded-lg bg-neutral-950/60 border border-neutral-800/70 flex flex-wrap items-center justify-between gap-4">
 								<div class="space-y-0.5">
 									<div class="text-xs font-semibold text-white">Music Requests Tab</div>
@@ -1804,12 +2075,9 @@
 						</label>
 						<CustomSelect
 							id="modalRole"
-							bind:value={newUserRole}
+							bind:value={newUserRoleSelection}
 							class="w-full"
-							options={[
-								{ value: 'user', label: 'User (Standard streaming & personal playlists)' },
-								{ value: 'admin', label: 'Administrator (Full settings & tagging management)' }
-							]}
+							options={assignableRoleOptions}
 						/>
 					</div>
 
@@ -1930,6 +2198,122 @@
 							{:else}
 								<KeyRound class="h-3.5 w-3.5" />
 								<span>Reset Password</span>
+							{/if}
+						</button>
+					</div>
+				</form>
+			</div>
+		</div>
+	{/if}
+
+	<!-- Create / Edit Custom Role Modal -->
+	{#if showRoleModal}
+		<div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+			<div class="w-full max-w-lg max-h-[90vh] flex flex-col rounded-lg border border-neutral-800 bg-neutral-900 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+				<div class="flex items-center justify-between border-b border-neutral-800 p-5 shrink-0">
+					<div class="flex items-center gap-2.5">
+						<div class="flex h-9 w-9 items-center justify-center rounded-md bg-emerald-950 border border-emerald-600/40 text-emerald-400">
+							<Shield class="h-5 w-5" />
+						</div>
+						<div>
+							<h3 class="text-base font-bold text-white">{editingRoleId ? 'Edit Custom Role' : 'Create Custom Role'}</h3>
+							<p class="text-[11px] text-neutral-400">Choose exactly which sections &amp; actions this role can access</p>
+						</div>
+					</div>
+					<button
+						type="button"
+						onclick={() => (showRoleModal = false)}
+						class="rounded-lg p-1 text-neutral-400 hover:text-white hover:bg-neutral-800 transition cursor-pointer"
+					>
+						<X class="h-5 w-5" />
+					</button>
+				</div>
+
+				<form onsubmit={handleSaveRole} class="flex flex-col flex-1 min-h-0">
+					<div class="p-5 space-y-4 overflow-y-auto flex-1">
+						{#if roleModalError}
+							<div class="rounded-md border border-rose-800/80 bg-rose-950/60 p-3 text-xs text-rose-300 flex items-center gap-2">
+								<AlertCircle class="h-4 w-4 shrink-0 text-rose-400" />
+								<span>{roleModalError}</span>
+							</div>
+						{/if}
+
+						<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+							<div>
+								<label for="roleNameInput" class="block text-xs font-semibold text-neutral-300 mb-1">
+									Role Name *
+								</label>
+								<input
+									id="roleNameInput"
+									type="text"
+									required
+									minlength="2"
+									maxlength="40"
+									bind:value={roleName}
+									placeholder="e.g. Curator, Lyrics Editor"
+									class="w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs sm:text-sm text-neutral-100 placeholder-neutral-500 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+								/>
+							</div>
+							<div>
+								<label for="roleDescInput" class="block text-xs font-semibold text-neutral-300 mb-1">
+									Description <span class="text-neutral-500 font-normal">(optional)</span>
+								</label>
+								<input
+									id="roleDescInput"
+									type="text"
+									maxlength="120"
+									bind:value={roleDesc}
+									placeholder="Short summary of this role"
+									class="w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs sm:text-sm text-neutral-100 placeholder-neutral-500 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+								/>
+							</div>
+						</div>
+
+						<div class="space-y-2 pt-1">
+							<div class="flex items-center justify-between">
+								<span class="text-xs font-semibold text-neutral-300">Permissions</span>
+								<span class="text-[11px] text-neutral-500">Player, Stats, Settings &amp; submitting Requests are always included</span>
+							</div>
+							<div class="space-y-2">
+								{#each PERMISSION_DEFS as def (def.key)}
+									<div class="p-3 rounded-lg bg-neutral-950/70 border border-neutral-800/80 flex items-center justify-between gap-3">
+										<div class="min-w-0">
+											<div class="text-xs font-semibold text-neutral-100">{def.label}</div>
+											<div class="text-[11px] text-neutral-500 leading-snug">{def.description}</div>
+										</div>
+										<label class="relative inline-flex items-center cursor-pointer shrink-0">
+											<input
+												type="checkbox"
+												bind:checked={rolePerms[def.key]}
+												class="sr-only peer"
+											/>
+											<div class="w-10 h-5 bg-neutral-800 border border-neutral-700 rounded-full peer peer-checked:bg-emerald-500 peer-checked:border-emerald-400 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:bg-white after:rounded-full after:transition-all peer-checked:after:translate-x-5"></div>
+										</label>
+									</div>
+								{/each}
+							</div>
+						</div>
+					</div>
+
+					<div class="flex items-center justify-end gap-2.5 p-5 border-t border-neutral-800 shrink-0">
+						<button
+							type="button"
+							onclick={() => (showRoleModal = false)}
+							class="rounded-md px-4 py-2 text-xs font-medium text-neutral-400 hover:text-white hover:bg-neutral-800 transition cursor-pointer"
+						>
+							Cancel
+						</button>
+						<button
+							type="submit"
+							disabled={isSavingRole || roleName.trim().length < 2}
+							class="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-5 py-2 text-xs font-semibold text-white shadow-lg shadow-emerald-950 hover:bg-emerald-500 disabled:opacity-50 transition cursor-pointer"
+						>
+							{#if isSavingRole}
+								<div class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent"></div>
+								<span>Saving...</span>
+							{:else}
+								<Shield class="h-3.5 w-3.5" />
+								<span>{editingRoleId ? 'Save Changes' : 'Create Role'}</span>
 							{/if}
 						</button>
 					</div>

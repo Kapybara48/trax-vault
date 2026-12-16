@@ -8,6 +8,11 @@ import {
 	MIN_COMPATIBLE_VERSION,
 	MIN_COMPATIBLE_SCHEMA_VERSION
 } from '$lib/version.js';
+import {
+	parsePermissions,
+	type CustomRole,
+	type RolePermissions
+} from '$lib/permissions.js';
 import type {
 	Album,
 	Track,
@@ -255,6 +260,15 @@ db.exec(`
 	);
 
 	CREATE INDEX IF NOT EXISTS idx_music_requests_status ON music_requests(status, created_at DESC);
+
+	CREATE TABLE IF NOT EXISTS custom_roles (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL UNIQUE,
+		description TEXT NOT NULL DEFAULT '',
+		permissions TEXT NOT NULL DEFAULT '{}',
+		created_at TEXT NOT NULL DEFAULT (datetime('now')),
+		updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+	);
 `);
 
 // Idempotent column migrations for existing databases
@@ -301,6 +315,27 @@ if (!columnExists('tracks', 'last_played_at')) {
 
 if (!columnExists('users', 'subsonic_secret')) {
 	db.exec(`ALTER TABLE users ADD COLUMN subsonic_secret TEXT;`);
+}
+
+if (!columnExists('users', 'is_owner')) {
+	db.exec(`ALTER TABLE users ADD COLUMN is_owner INTEGER NOT NULL DEFAULT 0;`);
+}
+
+if (!columnExists('users', 'custom_role_id')) {
+	db.exec(`ALTER TABLE users ADD COLUMN custom_role_id INTEGER;`);
+}
+
+// Ensure the first admin user is marked as Owner if no owner exists yet
+{
+	const ownerRow = db.prepare(`SELECT id FROM users WHERE is_owner = 1 LIMIT 1`).get();
+	if (!ownerRow) {
+		const firstAdmin = db
+			.prepare(`SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1`)
+			.get() as { id: number } | undefined;
+		if (firstAdmin) {
+			db.prepare(`UPDATE users SET is_owner = 1 WHERE id = ?`).run(firstAdmin.id);
+		}
+	}
 }
 
 if (!columnExists('tracks', 'is_missing')) {
@@ -3899,6 +3934,111 @@ export function updateMusicRequest(
 export function deleteMusicRequest(id: number): boolean {
 	const info = db.prepare(`DELETE FROM music_requests WHERE id = ?`).run(id);
 	return info.changes > 0;
+}
+
+// =============================================================================
+// Custom Roles & Granular Permissions CRUD
+// =============================================================================
+
+export function getCustomRoles(): CustomRole[] {
+	const rows = db
+		.prepare(`SELECT id, name, description, permissions, created_at, updated_at FROM custom_roles ORDER BY name COLLATE NOCASE ASC`)
+		.all() as Array<{
+		id: number;
+		name: string;
+		description: string;
+		permissions: string;
+		created_at: string;
+		updated_at: string;
+	}>;
+	return rows.map((r) => ({
+		...r,
+		permissions: parsePermissions(r.permissions)
+	}));
+}
+
+export function getCustomRoleById(id: number): CustomRole | null {
+	const row = db
+		.prepare(`SELECT id, name, description, permissions, created_at, updated_at FROM custom_roles WHERE id = ?`)
+		.get(id) as
+		| {
+				id: number;
+				name: string;
+				description: string;
+				permissions: string;
+				created_at: string;
+				updated_at: string;
+		  }
+		| undefined;
+	if (!row) return null;
+	return { ...row, permissions: parsePermissions(row.permissions) };
+}
+
+export function createCustomRole(input: {
+	name: string;
+	description?: string;
+	permissions: Partial<RolePermissions>;
+}): { role?: CustomRole; error?: string } {
+	const name = input.name.trim();
+	if (!name || name.length < 2 || name.length > 40) {
+		return { error: 'Role name must be 2–40 characters.' };
+	}
+	if (/^(admin|administrator|owner|user)$/i.test(name)) {
+		return { error: 'That role name is reserved.' };
+	}
+	const perms = parsePermissions(input.permissions);
+	try {
+		const info = db
+			.prepare(
+				`INSERT INTO custom_roles (name, description, permissions) VALUES (?, ?, ?)`
+			)
+			.run(name, (input.description || '').trim(), JSON.stringify(perms));
+		return { role: getCustomRoleById(Number(info.lastInsertRowid))! };
+	} catch (err: any) {
+		if (/UNIQUE/i.test(err?.message || '')) {
+			return { error: 'A role with that name already exists.' };
+		}
+		return { error: err?.message || 'Failed to create role' };
+	}
+}
+
+export function updateCustomRole(
+	id: number,
+	input: { name?: string; description?: string; permissions?: Partial<RolePermissions> }
+): { role?: CustomRole; error?: string } {
+	const existing = getCustomRoleById(id);
+	if (!existing) return { error: 'Role not found' };
+
+	const nextName = input.name !== undefined ? input.name.trim() : existing.name;
+	if (!nextName || nextName.length < 2 || nextName.length > 40) {
+		return { error: 'Role name must be 2–40 characters.' };
+	}
+	if (/^(admin|administrator|owner|user)$/i.test(nextName)) {
+		return { error: 'That role name is reserved.' };
+	}
+	const nextDesc = input.description !== undefined ? input.description.trim() : existing.description;
+	const nextPerms = input.permissions !== undefined ? parsePermissions(input.permissions) : existing.permissions;
+
+	try {
+		db.prepare(
+			`UPDATE custom_roles SET name = ?, description = ?, permissions = ?, updated_at = datetime('now') WHERE id = ?`
+		).run(nextName, nextDesc, JSON.stringify(nextPerms), id);
+		return { role: getCustomRoleById(id)! };
+	} catch (err: any) {
+		if (/UNIQUE/i.test(err?.message || '')) {
+			return { error: 'A role with that name already exists.' };
+		}
+		return { error: err?.message || 'Failed to update role' };
+	}
+}
+
+export function deleteCustomRole(id: number): boolean {
+	const tx = db.transaction(() => {
+		db.prepare(`UPDATE users SET custom_role_id = NULL WHERE custom_role_id = ?`).run(id);
+		const info = db.prepare(`DELETE FROM custom_roles WHERE id = ?`).run(id);
+		return info.changes > 0;
+	});
+	return tx();
 }
 
 

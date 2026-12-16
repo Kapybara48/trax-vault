@@ -92,6 +92,7 @@
 			pendingRequestsCount={data.pendingRequestsCount || 0}
 			user={data.user}
 			authDisabled={data.authDisabled}
+			permissions={data.permissions}
 		/>
 	{/if}
 

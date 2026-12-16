@@ -4,16 +4,16 @@ import { getMusicRequests, isRequestsEnabled } from '$lib/server/db.js';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	const user = locals.user;
-	const isAdmin = Boolean(locals.authDisabled || user?.role === 'admin');
+	const canManageRequests = Boolean(locals.permissions?.manage_requests);
 
 	if (!isRequestsEnabled()) {
-		throw redirect(303, isAdmin ? '/' : '/player');
+		throw redirect(303, locals.permissions?.view_vault ? '/' : '/player');
 	}
 
 	const requests = getMusicRequests('all');
 	return {
 		requests,
-		isAdmin,
+		isAdmin: canManageRequests,
 		currentUserId: user?.id ?? null
 	};
 };

@@ -10,8 +10,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	const user = locals.user;
 	if (!user) return json({ error: 'Unauthorized' }, { status: 401 });
 
-	const isAdmin = Boolean(locals.authDisabled || user.role === 'admin');
-	if (!isAdmin) return json({ error: 'Admin access required' }, { status: 403 });
+	if (!locals.permissions?.manage_system) return json({ error: 'System Settings permission required' }, { status: 403 });
 
 	if (isRequestsDisabledByEnv()) {
 		return json(

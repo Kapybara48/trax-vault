@@ -19,13 +19,15 @@
 		Inbox
 	} from '@lucide/svelte';
 	import BrandLogo from '$lib/components/BrandLogo.svelte';
+	import { ALL_PERMISSIONS, EMPTY_PERMISSIONS, type RolePermissions } from '$lib/permissions.js';
 
 	interface Props {
 		issuesCount?: number;
 		requestsEnabled?: boolean;
 		pendingRequestsCount?: number;
-		user?: { id: number; username: string; role: string } | null;
+		user?: { id: number; username: string; role: string; is_owner?: number } | null;
 		authDisabled?: boolean;
+		permissions?: RolePermissions;
 	}
 
 	let {
@@ -33,11 +35,15 @@
 		requestsEnabled = true,
 		pendingRequestsCount = 0,
 		user = null,
-		authDisabled = false
+		authDisabled = false,
+		permissions
 	}: Props = $props();
 
 	const currentPath = $derived(page.url.pathname);
-	const isAdmin = $derived(authDisabled || user?.role === 'admin');
+	const isAdmin = $derived(authDisabled || user?.is_owner === 1 || user?.role === 'admin');
+	const perms = $derived<RolePermissions>(
+		permissions || (isAdmin ? ALL_PERMISSIONS : EMPTY_PERMISSIONS)
+	);
 	let showMobileNavbar = $state(false);
 
 	onMount(() => {
@@ -85,7 +91,7 @@
 	<div class="mx-auto flex max-w-7xl items-center justify-between px-4 py-2.5 sm:px-6">
 		<!-- Brand Logo -->
 		<div class="flex items-center gap-6">
-			<a href={isAdmin ? '/' : '/player'} class="flex items-center gap-2.5 transition hover:opacity-90">
+			<a href={perms.view_vault ? '/' : '/player'} class="flex items-center gap-2.5 transition hover:opacity-90">
 				<div class="flex h-9 w-9 items-center justify-center shrink-0">
 					<BrandLogo class="h-full w-full" />
 				</div>
@@ -97,7 +103,7 @@
 
 			<!-- Desktop Primary Nav Links -->
 			<nav class="hidden md:flex items-center gap-1 ml-2">
-				{#if isAdmin}
+				{#if perms.view_vault}
 					<a
 						href="/"
 						class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-medium transition {currentPath === '/' ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shadow-sm' : 'text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200'}"
@@ -131,7 +137,7 @@
 					>
 						<Inbox class="h-4 w-4" />
 						<span>Requests</span>
-						{#if isAdmin && pendingRequestsCount > 0}
+						{#if perms.manage_requests && pendingRequestsCount > 0}
 							<span class="ml-0.5 inline-flex items-center justify-center rounded-full bg-emerald-500/20 px-1.5 py-0.2 text-[11px] font-semibold text-emerald-300 border border-emerald-500/40">
 								{pendingRequestsCount}
 							</span>
@@ -139,7 +145,7 @@
 					</a>
 				{/if}
 
-				{#if isAdmin}
+				{#if perms.manage_fixer}
 					<a
 						href="/issues"
 						class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-medium transition {currentPath.startsWith('/issues') ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shadow-sm' : 'text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200'}"
@@ -147,7 +153,9 @@
 						<TriangleAlert class="h-4 w-4" />
 						<span>Fixer</span>
 					</a>
+				{/if}
 
+				{#if perms.manage_lrc}
 					<a
 						href="/lrc-maker"
 						class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-medium transition {currentPath.startsWith('/lrc-maker') ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shadow-sm' : 'text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200'}"
@@ -155,7 +163,9 @@
 						<Mic class="h-4 w-4" />
 						<span>LRC Maker</span>
 					</a>
+				{/if}
 
+				{#if perms.manage_scan}
 					<a
 						href="/scan"
 						data-sveltekit-preload-data="hover"
@@ -164,7 +174,9 @@
 						<FolderSync class="h-4 w-4" />
 						<span>Scan</span>
 					</a>
+				{/if}
 
+				{#if perms.manage_tagger}
 					<a
 						href="/tagger"
 						class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-medium transition {currentPath.startsWith('/tagger') ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shadow-sm' : 'text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200'}"

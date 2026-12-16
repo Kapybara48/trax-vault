@@ -1,12 +1,29 @@
 import crypto from 'node:crypto';
-import { db } from '$lib/server/db.js';
+import { db, getCustomRoleById } from '$lib/server/db.js';
 import { persistUserSubsonicSecret } from './subsonic/crypto.js';
+import { ALL_PERMISSIONS, EMPTY_PERMISSIONS, type RolePermissions } from '$lib/permissions.js';
 
 export interface User {
 	id: number;
 	username: string;
 	role: string;
+	is_owner?: number;
+	custom_role_id?: number | null;
+	custom_role_name?: string | null;
 	created_at?: string;
+}
+
+export function getEffectivePermissions(user: User | null, authDisabled = false): RolePermissions {
+	if (authDisabled) return { ...ALL_PERMISSIONS };
+	if (!user) return { ...EMPTY_PERMISSIONS };
+	if (user.is_owner === 1 || user.role === 'admin') {
+		return { ...ALL_PERMISSIONS };
+	}
+	if (user.custom_role_id) {
+		const role = getCustomRoleById(user.custom_role_id);
+		if (role) return { ...role.permissions };
+	}
+	return { ...EMPTY_PERMISSIONS };
 }
 
 export const SESSION_COOKIE_NAME = 'vault_session';
@@ -117,14 +134,16 @@ export function createInitialAdmin(username: string, password: string): User {
 	const { hash, salt } = hashPassword(password);
 
 	const result = db.prepare(`
-		INSERT INTO users (username, password_hash, salt, role)
-		VALUES (?, ?, ?, 'admin')
+		INSERT INTO users (username, password_hash, salt, role, is_owner)
+		VALUES (?, ?, ?, 'admin', 1)
 	`).run(trimmedUser, hash, salt);
 
 	const user: User = {
 		id: Number(result.lastInsertRowid),
 		username: trimmedUser,
-		role: 'admin'
+		role: 'admin',
+		is_owner: 1,
+		custom_role_id: null
 	};
 
 	try {
@@ -192,9 +211,10 @@ export function validateSession(sessionId: string): User | null {
 
 	const now = new Date().toISOString();
 	const row = db.prepare(`
-		SELECT u.id, u.username, u.role, s.expires_at
+		SELECT u.id, u.username, u.role, u.is_owner, u.custom_role_id, r.name as custom_role_name, s.expires_at
 		FROM sessions s
 		JOIN users u ON u.id = s.user_id
+		LEFT JOIN custom_roles r ON r.id = u.custom_role_id
 		WHERE s.id = ? AND s.expires_at > ?
 	`).get(sessionId, now) as any;
 
@@ -205,7 +225,10 @@ export function validateSession(sessionId: string): User | null {
 	return {
 		id: row.id,
 		username: row.username,
-		role: row.role
+		role: row.role,
+		is_owner: row.is_owner ? 1 : 0,
+		custom_role_id: row.custom_role_id ?? null,
+		custom_role_name: row.custom_role_name ?? null
 	};
 }
 
@@ -221,12 +244,22 @@ export function deleteSession(sessionId: string): void {
  * Retrieve user by ID
  */
 export function getUserById(id: number): User | null {
-	const row = db.prepare('SELECT id, username, role, created_at FROM users WHERE id = ?').get(id) as any;
+	const row = db
+		.prepare(`
+			SELECT u.id, u.username, u.role, u.is_owner, u.custom_role_id, r.name as custom_role_name, u.created_at
+			FROM users u
+			LEFT JOIN custom_roles r ON r.id = u.custom_role_id
+			WHERE u.id = ?
+		`)
+		.get(id) as any;
 	if (!row) return null;
 	return {
 		id: row.id,
 		username: row.username,
 		role: row.role,
+		is_owner: row.is_owner ? 1 : 0,
+		custom_role_id: row.custom_role_id ?? null,
+		custom_role_name: row.custom_role_name ?? null,
 		created_at: row.created_at
 	};
 }
@@ -289,7 +322,8 @@ export function isRegistrationDisabled(): boolean {
 export function createUser(
 	username: string,
 	password: string,
-	role: 'user' | 'admin' = 'user'
+	role: 'user' | 'admin' = 'user',
+	customRoleId: number | null = null
 ): { user?: User; error?: string } {
 	const trimmedUser = username.trim().toLowerCase();
 	if (!trimmedUser || trimmedUser.length < 3 || trimmedUser.length > 32) {
@@ -307,16 +341,23 @@ export function createUser(
 		return { error: 'Username already taken' };
 	}
 
+	const effectiveCustomRoleId = role === 'admin' ? null : customRoleId;
+	if (effectiveCustomRoleId !== null && !getCustomRoleById(effectiveCustomRoleId)) {
+		return { error: 'Selected custom role does not exist' };
+	}
+
 	const { hash, salt } = hashPassword(password);
 	const result = db.prepare(`
-		INSERT INTO users (username, password_hash, salt, role)
-		VALUES (?, ?, ?, ?)
-	`).run(trimmedUser, hash, salt, role);
+		INSERT INTO users (username, password_hash, salt, role, is_owner, custom_role_id)
+		VALUES (?, ?, ?, ?, 0, ?)
+	`).run(trimmedUser, hash, salt, role, effectiveCustomRoleId);
 
 	const user: User = {
 		id: Number(result.lastInsertRowid),
 		username: trimmedUser,
-		role
+		role,
+		is_owner: 0,
+		custom_role_id: effectiveCustomRoleId
 	};
 
 	try {
@@ -334,11 +375,12 @@ export function createUser(
 export function getAllUsers(): Array<User & { created_at: string; playlist_count: number; starred_count: number }> {
 	try {
 		return db.prepare(`
-			SELECT u.id, u.username, u.role, u.created_at,
+			SELECT u.id, u.username, u.role, u.is_owner, u.custom_role_id, r.name as custom_role_name, u.created_at,
 				(SELECT COUNT(*) FROM playlists p WHERE p.user_id = u.id) as playlist_count,
 				(SELECT COUNT(*) FROM starred_items s WHERE s.user_id = u.id) as starred_count
 			FROM users u
-			ORDER BY u.id ASC
+			LEFT JOIN custom_roles r ON r.id = u.custom_role_id
+			ORDER BY u.is_owner DESC, u.id ASC
 		`).all() as any[];
 	} catch (err) {
 		console.error('Failed to query all users:', err);
@@ -347,23 +389,30 @@ export function getAllUsers(): Array<User & { created_at: string; playlist_count
 }
 
 /**
- * Delete a user account (admin only)
+ * Delete a user account (owner protected)
  */
-export function deleteUser(targetUserId: number, requestingAdminId: number): { success: boolean; error?: string } {
-	if (targetUserId === requestingAdminId) {
+export function deleteUser(
+	targetUserId: number,
+	requestingUserId: number,
+	requestingIsOwner = false
+): { success: boolean; error?: string } {
+	if (targetUserId === requestingUserId) {
 		return { success: false, error: 'You cannot delete your own account' };
 	}
 
-	const targetUser = db.prepare('SELECT id, username, role FROM users WHERE id = ?').get(targetUserId) as { id: number; username: string; role: string } | undefined;
+	const targetUser = db
+		.prepare('SELECT id, username, role, is_owner FROM users WHERE id = ?')
+		.get(targetUserId) as { id: number; username: string; role: string; is_owner: number } | undefined;
 	if (!targetUser) {
 		return { success: false, error: 'User not found' };
 	}
 
-	if (targetUser.role === 'admin') {
-		const adminCount = (db.prepare("SELECT COUNT(*) as count FROM users WHERE role = 'admin'").get() as { count: number })?.count || 0;
-		if (adminCount <= 1) {
-			return { success: false, error: 'Cannot delete the only administrator account' };
-		}
+	if (targetUser.is_owner === 1) {
+		return { success: false, error: 'The Server Owner account cannot be deleted' };
+	}
+
+	if (targetUser.role === 'admin' && !requestingIsOwner) {
+		return { success: false, error: 'Only the Server Owner can delete administrator accounts' };
 	}
 
 	db.prepare('DELETE FROM users WHERE id = ?').run(targetUserId);
@@ -371,40 +420,70 @@ export function deleteUser(targetUserId: number, requestingAdminId: number): { s
 }
 
 /**
- * Update a user's role (admin only)
+ * Update a user's built-in role or custom role (owner protected)
  */
-export function updateUserRole(targetUserId: number, newRole: 'admin' | 'user', requestingAdminId: number): { success: boolean; error?: string } {
-	if (targetUserId === requestingAdminId && newRole !== 'admin') {
-		return { success: false, error: 'You cannot demote your own administrator account' };
-	}
-
-	const targetUser = db.prepare('SELECT id, role FROM users WHERE id = ?').get(targetUserId) as { id: number; role: string } | undefined;
+export function updateUserRole(
+	targetUserId: number,
+	newRole: 'admin' | 'user',
+	requestingUserId: number,
+	customRoleId: number | null = null,
+	requestingIsOwner = false
+): { success: boolean; error?: string } {
+	const targetUser = db
+		.prepare('SELECT id, role, is_owner FROM users WHERE id = ?')
+		.get(targetUserId) as { id: number; role: string; is_owner: number } | undefined;
 	if (!targetUser) {
 		return { success: false, error: 'User not found' };
 	}
 
-	if (targetUser.role === 'admin' && newRole === 'user') {
-		const adminCount = (db.prepare("SELECT COUNT(*) as count FROM users WHERE role = 'admin'").get() as { count: number })?.count || 0;
-		if (adminCount <= 1) {
-			return { success: false, error: 'Cannot demote the only administrator account' };
-		}
+	if (targetUser.is_owner === 1) {
+		return { success: false, error: 'The Server Owner account cannot be demoted or changed' };
 	}
 
-	db.prepare("UPDATE users SET role = ?, updated_at = datetime('now') WHERE id = ?").run(newRole, targetUserId);
+	if (targetUserId === requestingUserId && newRole !== 'admin') {
+		return { success: false, error: 'You cannot demote your own account' };
+	}
+
+	if ((targetUser.role === 'admin' || newRole === 'admin') && !requestingIsOwner) {
+		return { success: false, error: 'Only the Server Owner can grant or revoke full Admin role' };
+	}
+
+	const effectiveCustomRoleId = newRole === 'admin' ? null : customRoleId;
+	if (effectiveCustomRoleId !== null && !getCustomRoleById(effectiveCustomRoleId)) {
+		return { success: false, error: 'Selected custom role does not exist' };
+	}
+
+	db.prepare(
+		"UPDATE users SET role = ?, custom_role_id = ?, updated_at = datetime('now') WHERE id = ?"
+	).run(newRole, effectiveCustomRoleId, targetUserId);
 	return { success: true };
 }
 
 /**
- * Reset password for a target user (admin only)
+ * Reset password for a target user (owner protected)
  */
-export function adminResetPassword(targetUserId: number, newPassword: string): { success: boolean; error?: string } {
+export function adminResetPassword(
+	targetUserId: number,
+	newPassword: string,
+	requestingIsOwner = false
+): { success: boolean; error?: string } {
 	if (!newPassword || newPassword.length < 6) {
 		return { success: false, error: 'Password must be at least 6 characters long' };
 	}
 
-	const user = db.prepare('SELECT id FROM users WHERE id = ?').get(targetUserId);
+	const user = db
+		.prepare('SELECT id, role, is_owner FROM users WHERE id = ?')
+		.get(targetUserId) as { id: number; role: string; is_owner: number } | undefined;
 	if (!user) {
 		return { success: false, error: 'User not found' };
+	}
+
+	if (user.is_owner === 1) {
+		return { success: false, error: 'The Server Owner password cannot be reset by another user' };
+	}
+
+	if (user.role === 'admin' && !requestingIsOwner) {
+		return { success: false, error: 'Only the Server Owner can reset an administrator password' };
 	}
 
 	const { hash, salt } = hashPassword(newPassword);
