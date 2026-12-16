@@ -33,6 +33,9 @@
 	interface Props {
 		track: Track;
 		isAdmin?: boolean;
+		selectMode?: boolean;
+		selected?: boolean;
+		onToggleSelect?: (track: Track, shiftKey: boolean) => void;
 		onTrackUpdated?: (updated: Track) => void;
 		onTrackDeleted?: (id: number) => void;
 		onOpenLyrics?: (track: Track) => void;
@@ -42,6 +45,9 @@
 	let {
 		track,
 		isAdmin = false,
+		selectMode = false,
+		selected = false,
+		onToggleSelect,
 		onTrackUpdated,
 		onTrackDeleted,
 		onOpenLyrics,
@@ -159,11 +165,25 @@
 </script>
 
 <div
-	class="group relative flex flex-col gap-2 border-b border-neutral-800/60 p-3 transition hover:bg-neutral-900/40 {track.is_missing === 1 ? 'border-l-4 border-l-rose-500 bg-rose-500/[0.03]' : hasTrackIssue ? 'border-l-4 border-l-amber-500/80 bg-amber-500/[0.02]' : ''}"
+	class="group relative flex flex-col gap-2 border-b border-neutral-800/60 p-3 transition hover:bg-neutral-900/40 {selected ? 'bg-emerald-950/35 ring-1 ring-inset ring-emerald-500/40' : ''} {track.is_missing === 1 ? 'border-l-4 border-l-rose-500 bg-rose-500/[0.03]' : hasTrackIssue ? 'border-l-4 border-l-amber-500/80 bg-amber-500/[0.02]' : ''}"
 >
 	<!-- LINE 1: Song Info, Title, Artist, Duration & Quality / Bitrate -->
 	<div class="flex items-center justify-between gap-3 min-w-0">
 		<div class="flex items-center gap-2.5 min-w-0 flex-1 relative">
+			{#if selectMode}
+				<button
+					type="button"
+					onclick={(e) => onToggleSelect?.(track, e.shiftKey)}
+					class="w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition cursor-pointer {selected
+						? 'bg-emerald-500 border-emerald-400 text-neutral-950 shadow-sm'
+						: 'bg-neutral-950 border-neutral-600 text-transparent hover:border-emerald-400'}"
+					title={selected ? 'Deselect track (Shift+Click for range)' : 'Select track (Shift+Click for range)'}
+					aria-label={selected ? 'Deselect track' : 'Select track'}
+				>
+					<Check class="h-3.5 w-3.5 stroke-[3]" />
+				</button>
+			{/if}
+
 			<!-- Track Number -->
 			<span class="w-6 text-right text-xs font-mono font-medium text-neutral-500 shrink-0">
 				{track.track_number}

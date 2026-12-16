@@ -16,8 +16,8 @@ export const GET: RequestHandler = async ({ params }) => {
 };
 
 export const PATCH: RequestHandler = async ({ params, request, locals }) => {
-	if (!locals.user || locals.user.role !== 'admin') {
-		return json({ error: 'Forbidden: Administrator privileges required' }, { status: 403 });
+	if (!locals.user || !(locals.permissions?.view_vault || locals.permissions?.manage_fixer)) {
+		return json({ error: 'Forbidden: Vault or Fixer permission required' }, { status: 403 });
 	}
 
 	const id = parseInt(params.id, 10);
@@ -33,8 +33,8 @@ export const PATCH: RequestHandler = async ({ params, request, locals }) => {
 };
 
 export const DELETE: RequestHandler = async ({ params, url, request, locals }) => {
-	if (!locals.user || locals.user.role !== 'admin') {
-		return json({ error: 'Forbidden: Administrator privileges required' }, { status: 403 });
+	if (!locals.user || !(locals.permissions?.view_vault || locals.permissions?.manage_fixer)) {
+		return json({ error: 'Forbidden: Vault or Fixer permission required' }, { status: 403 });
 	}
 
 	const id = parseInt(params.id, 10);

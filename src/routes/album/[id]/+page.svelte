@@ -28,7 +28,8 @@
 		Check,
 		FileText,
 		Sparkles,
-		Upload
+		Upload,
+		CheckSquare
 	} from '@lucide/svelte';
 	import LrcLibModal from '$lib/components/LrcLibModal.svelte';
 	import BatchLyricsModal from '$lib/components/BatchLyricsModal.svelte';
@@ -38,11 +39,113 @@
 	import CustomSelect from '$lib/components/CustomSelect.svelte';
 	import type { LrcLibCandidate } from '$lib/types/index.js';
 	import { goto, invalidateAll } from '$app/navigation';
-	import { confirmAction } from '$lib/services/dialog.svelte.js';
+	import { confirmAction, alertAction } from '$lib/services/dialog.svelte.js';
 
 	let { data }: { data: PageData } = $props();
 
-	const isAdmin = $derived((data.user && data.user.role === 'admin') || data.authDisabled);
+	const isAdmin = $derived(
+		Boolean(data.permissions?.view_vault || (data.user && data.user.role === 'admin') || data.authDisabled)
+	);
+
+	// Track Select Mode & Bulk Delete State
+	let selectMode = $state(false);
+	let selectedTrackIds = $state<Set<number>>(new Set());
+	let lastSelectedTrackId = $state<number | null>(null);
+	let showBulkDeleteModal = $state(false);
+	let bulkDeleteFromDisk = $state(false);
+	let isBulkDeleting = $state(false);
+	let bulkDeleteProgress = $state<{ done: number; total: number }>({ done: 0, total: 0 });
+
+	function toggleSelectMode() {
+		selectMode = !selectMode;
+		if (!selectMode) {
+			selectedTrackIds = new Set();
+			lastSelectedTrackId = null;
+		}
+	}
+
+	function handleToggleTrackSelect(track: Track, shiftKey: boolean) {
+		const next = new Set(selectedTrackIds);
+		if (shiftKey && lastSelectedTrackId !== null) {
+			const idxA = displayedTracks.findIndex((t) => t.id === lastSelectedTrackId);
+			const idxB = displayedTracks.findIndex((t) => t.id === track.id);
+			if (idxA !== -1 && idxB !== -1) {
+				const [start, end] = idxA < idxB ? [idxA, idxB] : [idxB, idxA];
+				const shouldSelect = !next.has(track.id);
+				for (let i = start; i <= end; i++) {
+					if (shouldSelect) next.add(displayedTracks[i].id);
+					else next.delete(displayedTracks[i].id);
+				}
+				selectedTrackIds = next;
+				lastSelectedTrackId = track.id;
+				return;
+			}
+		}
+		if (next.has(track.id)) {
+			next.delete(track.id);
+		} else {
+			next.add(track.id);
+		}
+		selectedTrackIds = next;
+		lastSelectedTrackId = track.id;
+	}
+
+	function toggleSelectAllDisplayed() {
+		if (allDisplayedSelected) {
+			const next = new Set(selectedTrackIds);
+			for (const t of displayedTracks) next.delete(t.id);
+			selectedTrackIds = next;
+		} else {
+			const next = new Set(selectedTrackIds);
+			for (const t of displayedTracks) next.add(t.id);
+			selectedTrackIds = next;
+		}
+	}
+
+	async function handleConfirmBulkDelete() {
+		const ids = Array.from(selectedTrackIds);
+		if (ids.length === 0 || isBulkDeleting) return;
+
+		isBulkDeleting = true;
+		bulkDeleteProgress = { done: 0, total: ids.length };
+		const deletedIds = new Set<number>();
+		const failures: string[] = [];
+
+		for (const id of ids) {
+			try {
+				const res = await fetch(`/api/tracks/${id}?deleteFile=${bulkDeleteFromDisk}`, {
+					method: 'DELETE'
+				});
+				if (res.ok) {
+					deletedIds.add(id);
+				} else {
+					const errJson = await res.json().catch(() => ({}));
+					failures.push(errJson.error || `Track #${id}`);
+				}
+			} catch (err: any) {
+				failures.push(err?.message || `Track #${id}`);
+			}
+			bulkDeleteProgress = { done: bulkDeleteProgress.done + 1, total: ids.length };
+		}
+
+		if (deletedIds.size > 0) {
+			tracks = tracks.filter((t) => !deletedIds.has(t.id));
+		}
+
+		isBulkDeleting = false;
+		showBulkDeleteModal = false;
+		bulkDeleteFromDisk = false;
+		selectedTrackIds = new Set();
+		lastSelectedTrackId = null;
+		selectMode = false;
+
+		if (failures.length > 0) {
+			await alertAction(
+				`Deleted ${deletedIds.size} of ${ids.length} track(s). Failed (${failures.length}): ${failures.slice(0, 3).join(', ')}`,
+				'Partial Delete'
+			);
+		}
+	}
 
 	let tracks = $state<Track[]>([...data.tracks]);
 	let album = $state({ ...data.album });
@@ -127,6 +230,11 @@
 		}
 		return list;
 	});
+
+	const selectedTracksList = $derived(tracks.filter((t) => selectedTrackIds.has(t.id)));
+	const allDisplayedSelected = $derived(
+		displayedTracks.length > 0 && displayedTracks.every((t) => selectedTrackIds.has(t.id))
+	);
 
 	// Group tracks by disc number
 	const discGroups = $derived.by(() => {
@@ -666,6 +774,20 @@
 					/>
 				</div>
 
+				{#if isAdmin && tracks.length > 0}
+					<button
+						type="button"
+						onclick={toggleSelectMode}
+						class="flex items-center gap-1.5 rounded-xl px-3 py-1 text-xs font-semibold border transition cursor-pointer shrink-0 {selectMode
+							? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+							: 'bg-neutral-800 hover:bg-neutral-700 text-neutral-200 border-neutral-700'}"
+						title="Select multiple tracks to trash"
+					>
+						<CheckSquare class="h-3.5 w-3.5 {selectMode ? 'text-white' : 'text-emerald-400'}" />
+						<span>{selectMode ? 'Done' : 'Select'}</span>
+					</button>
+				{/if}
+
 				<button
 					type="button"
 					onclick={() => {
@@ -680,6 +802,50 @@
 				</button>
 			</div>
 		</div>
+
+		<!-- Bulk Selection Action Bar -->
+		{#if selectMode}
+			<div class="mb-3 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-emerald-500/40 bg-emerald-950/30 px-4 py-2.5 text-xs">
+				<div class="flex items-center gap-3">
+					<button
+						type="button"
+						onclick={toggleSelectAllDisplayed}
+						class="inline-flex items-center gap-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 px-2.5 py-1 font-semibold text-neutral-200 transition cursor-pointer"
+					>
+						<CheckSquare class="h-3.5 w-3.5 text-emerald-400" />
+						<span>{allDisplayedSelected ? 'Deselect All' : `Select All (${displayedTracks.length})`}</span>
+					</button>
+					<span class="font-semibold text-emerald-300">
+						{selectedTrackIds.size} selected
+					</span>
+					<span class="hidden sm:inline text-[11px] text-neutral-400">
+						Tip: Shift+Click to select a range
+					</span>
+				</div>
+
+				<div class="flex items-center gap-2">
+					<button
+						type="button"
+						disabled={selectedTrackIds.size === 0}
+						onclick={() => {
+							bulkDeleteFromDisk = false;
+							showBulkDeleteModal = true;
+						}}
+						class="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 disabled:pointer-events-none px-3 py-1.5 font-semibold text-white shadow-sm transition cursor-pointer"
+					>
+						<Trash2 class="h-3.5 w-3.5" />
+						<span>Trash Selected ({selectedTrackIds.size})</span>
+					</button>
+					<button
+						type="button"
+						onclick={toggleSelectMode}
+						class="rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 px-2.5 py-1.5 font-medium text-neutral-300 hover:text-white transition cursor-pointer"
+					>
+						Cancel
+					</button>
+				</div>
+			</div>
+		{/if}
 
 		{#if displayedTracks.length > 0}
 			<div class="overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900/30">
@@ -696,6 +862,9 @@
 							<TrackRow
 								{track}
 								{isAdmin}
+								{selectMode}
+								selected={selectedTrackIds.has(track.id)}
+								onToggleSelect={handleToggleTrackSelect}
 								onTrackUpdated={handleTrackUpdated}
 								onTrackDeleted={handleTrackDeleted}
 								onOpenLyrics={openLyricsModal}
@@ -1193,3 +1362,112 @@
 		handleAlbumCoverUpload(croppedFile);
 	}}
 />
+
+<!-- Modal: Bulk Delete Selected Tracks -->
+{#if showBulkDeleteModal}
+	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+		<div class="w-full max-w-md rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
+			<div class="flex items-start justify-between gap-3 border-b border-neutral-800 pb-4">
+				<div class="flex items-center gap-3">
+					<div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-950/80 border border-rose-700/60 text-rose-400">
+						<Trash2 class="h-5 w-5" />
+					</div>
+					<div>
+						<h3 class="text-base font-bold text-white">
+							Delete {selectedTracksList.length} Selected {selectedTracksList.length === 1 ? 'Track' : 'Tracks'}
+						</h3>
+						<p class="text-xs text-neutral-400">
+							From <strong class="text-neutral-200">{album.title}</strong>
+						</p>
+					</div>
+				</div>
+				<button
+					type="button"
+					disabled={isBulkDeleting}
+					onclick={() => (showBulkDeleteModal = false)}
+					class="rounded-lg p-1 text-neutral-400 hover:text-white hover:bg-neutral-800 transition cursor-pointer disabled:opacity-40"
+				>
+					<X class="h-5 w-5" />
+				</button>
+			</div>
+
+			<!-- Preview of selected tracks -->
+			<div class="max-h-36 overflow-y-auto rounded-xl border border-neutral-800 bg-neutral-950/70 p-3 space-y-1 text-xs">
+				{#each selectedTracksList.slice(0, 8) as t (t.id)}
+					<div class="flex items-center gap-2 text-neutral-300 truncate">
+						<span class="font-mono text-[11px] text-neutral-500 w-5 text-right shrink-0">{t.track_number}.</span>
+						<span class="truncate">{t.title}</span>
+					</div>
+				{/each}
+				{#if selectedTracksList.length > 8}
+					<div class="text-[11px] text-neutral-500 pl-7 pt-0.5">
+						...and {selectedTracksList.length - 8} more
+					</div>
+				{/if}
+			</div>
+
+			<!-- Delete from disk option -->
+			<div
+				class="rounded-xl border p-3.5 transition {bulkDeleteFromDisk ? 'border-rose-600/70 bg-rose-950/35' : 'border-neutral-800 bg-neutral-950/60'}"
+			>
+				<button
+					type="button"
+					disabled={isBulkDeleting}
+					onclick={() => (bulkDeleteFromDisk = !bulkDeleteFromDisk)}
+					class="w-full flex items-start gap-3 text-left cursor-pointer disabled:opacity-50"
+				>
+					<div class="mt-0.5 shrink-0">
+						<CustomCheckbox
+							checked={bulkDeleteFromDisk}
+							disabled={isBulkDeleting}
+							onchange={(val) => (bulkDeleteFromDisk = val)}
+						/>
+					</div>
+					<span class="text-xs font-semibold text-neutral-200 leading-snug">
+						Also permanently delete audio files &amp; lyrics (.lrc/.txt) from disk
+					</span>
+				</button>
+				{#if bulkDeleteFromDisk}
+					<div class="mt-2.5 flex items-start gap-2 rounded-lg bg-rose-950/70 border border-rose-800/60 p-2.5 text-[11px] text-rose-200 leading-relaxed">
+						<AlertTriangle class="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
+						<span>
+							<strong>Warning:</strong> The actual audio files and companion lyrics files on your server storage will be permanently erased and cannot be recovered.
+						</span>
+					</div>
+				{:else}
+					<p class="mt-1.5 text-[11px] text-neutral-500 pl-7">
+						Leaves files untouched on disk — only removes these tracks from your Trax Vault database.
+					</p>
+				{/if}
+			</div>
+
+			<!-- Actions -->
+			<div class="flex items-center justify-end gap-2.5 pt-2 border-t border-neutral-800">
+				<button
+					type="button"
+					disabled={isBulkDeleting}
+					onclick={() => (showBulkDeleteModal = false)}
+					class="rounded-xl px-4 py-2 text-xs font-medium text-neutral-400 hover:text-white hover:bg-neutral-800 transition cursor-pointer disabled:opacity-40"
+				>
+					Cancel
+				</button>
+				<button
+					type="button"
+					disabled={isBulkDeleting}
+					onclick={handleConfirmBulkDelete}
+					class="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white shadow-lg transition cursor-pointer disabled:opacity-60 {bulkDeleteFromDisk
+						? 'bg-rose-600 hover:bg-rose-500 shadow-rose-950/60'
+						: 'bg-rose-700 hover:bg-rose-600 shadow-rose-950/40'}"
+				>
+					{#if isBulkDeleting}
+						<div class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent"></div>
+						<span>Deleting {bulkDeleteProgress.done}/{bulkDeleteProgress.total}...</span>
+					{:else}
+						<Trash2 class="h-3.5 w-3.5" />
+						<span>{bulkDeleteFromDisk ? 'Delete from Vault & Disk' : 'Remove from Vault'}</span>
+					{/if}
+				</button>
+			</div>
+		</div>
+	</div>
+{/if}
