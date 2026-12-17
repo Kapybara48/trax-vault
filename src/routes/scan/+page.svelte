@@ -50,6 +50,14 @@
 	let dirExists = $state(data.exists);
 	let scannedAt = $state<number | null>(data.scannedAt || null);
 
+	$effect(() => {
+		scannedAlbums = structuredClone(data.albums);
+		vaultAlbums = structuredClone(data.vaultAlbums || []);
+		totalFiles = data.totalFiles;
+		dirExists = data.exists;
+		scannedAt = data.scannedAt || null;
+	});
+
 	// Merge / Quality Upgrade Modal State
 	let mergeModalOpen = $state(false);
 	let mergeSourceAlbum = $state<ScannedAlbum | null>(null);
@@ -457,7 +465,10 @@
 	}
 
 	async function importSingleAlbum(album: ScannedAlbum) {
-		const selectedPaths = album.tracks.filter((t) => t.selected).map((t) => t.file_path);
+		let selectedPaths = album.tracks.filter((t) => t.selected).map((t) => t.file_path);
+		if (selectedPaths.length === 0 && album.already_in_vault) {
+			selectedPaths = album.tracks.filter((t) => !t.in_vault).map((t) => t.file_path);
+		}
 		if (selectedPaths.length === 0) {
 			await alertAction('Please select at least one song to import from this album.', 'Warning');
 			return;
@@ -1210,6 +1221,17 @@
 													<span class="truncate font-semibold text-neutral-100" title={track.title}>
 														{track.title}
 													</span>
+													{#if album.already_in_vault}
+														{#if track.in_vault}
+															<span class="rounded bg-neutral-800 px-1.5 py-0.5 text-[9px] font-semibold text-neutral-400 shrink-0">
+																In Vault
+															</span>
+														{:else}
+															<span class="rounded bg-emerald-950 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300 border border-emerald-700/60 shrink-0">
+																New
+															</span>
+														{/if}
+													{/if}
 													{#if track.musicbrainz_track_id}
 														<span class="rounded bg-neutral-800/80 px-1 text-[9px] font-mono text-neutral-400" title="MB Track ID">
 															MB

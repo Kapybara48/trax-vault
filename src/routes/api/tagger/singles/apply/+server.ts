@@ -121,11 +121,22 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			}
 		}
 
-		// Resolve per-track cover art (cache remote Cover Art Archive / HTTP URLs locally)
+		// Resolve per-track cover art: cache locally AND save companion <songStem>.jpg next to audio file on disk
 		let resolvedCoverUrl: string | undefined = undefined;
+		let coverBytes: Buffer | null = null;
+
 		if (typeof item.coverUrl === 'string' && item.coverUrl.trim()) {
 			const rawCover = item.coverUrl.trim();
-			if (rawCover.startsWith('/api/')) {
+			if (rawCover.startsWith('/api/library/cover')) {
+				resolvedCoverUrl = rawCover;
+				try {
+					const parsed = new URL(rawCover, 'http://localhost');
+					const localCoverPath = parsed.searchParams.get('path');
+					if (localCoverPath && fs.existsSync(localCoverPath)) {
+						coverBytes = fs.readFileSync(localCoverPath);
+					}
+				} catch {}
+			} else if (rawCover.startsWith('/api/')) {
 				resolvedCoverUrl = rawCover;
 			} else if (/^https?:\/\//i.test(rawCover)) {
 				try {
@@ -136,6 +147,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 						if (coverRes.ok) {
 							const buf = Buffer.from(await coverRes.arrayBuffer());
 							if (buf.byteLength > 1000) {
+								coverBytes = buf;
 								const saved = await saveUploadedCoverImage(buf, {
 									filename: `single-${item.trackId || i}.jpg`,
 									mimeType: coverRes.headers.get('content-type') || 'image/jpeg'
@@ -149,6 +161,21 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 						clearTimeout(timer);
 					}
 				} catch {}
+			}
+		}
+
+		// Save companion <songStem>.jpg alongside the audio file so Scanner & unimported folders preserve per-song covers
+		if (coverBytes && finalPath && fs.existsSync(finalPath)) {
+			try {
+				const audioDir = path.dirname(finalPath);
+				const audioStem = path.basename(finalPath, path.extname(finalPath));
+				const companionCoverPath = path.join(audioDir, `${audioStem}.jpg`);
+				if (isPathWithin(companionCoverPath, canonicalMusicDir)) {
+					fs.writeFileSync(companionCoverPath, coverBytes);
+					resolvedCoverUrl = `/api/library/cover?path=${encodeURIComponent(companionCoverPath)}&v=${Date.now()}`;
+				}
+			} catch (err) {
+				console.warn('Could not save companion track cover image:', err);
 			}
 		}
 

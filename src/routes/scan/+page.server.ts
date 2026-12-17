@@ -7,7 +7,7 @@ export const load: PageServerLoad = async ({ url }) => {
 	const vaultAlbums = getAlbums();
 
 	try {
-		const result = await scanLibraryDirectory(customPath, { force: false });
+		const result = await scanLibraryDirectory(customPath, { force: true });
 		return {
 			albums: result.albums,
 			vaultAlbums,

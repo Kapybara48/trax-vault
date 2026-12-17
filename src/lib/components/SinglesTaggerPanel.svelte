@@ -162,7 +162,7 @@
 					filename: f.filename || (f.file_path ? f.file_path.split(/[/\\]/).pop() : f.title),
 					title: f.title || f.filename || `Track ${idx + 1}`,
 					artist: f.artist || json.folder_artist || albumArtist || 'Unknown Artist',
-					cover_url: null,
+					cover_url: f.cover_url || null,
 					manually_checked: 0,
 					duration_ms: f.duration_ms || null,
 					trackNumber: f.track_number || idx + 1

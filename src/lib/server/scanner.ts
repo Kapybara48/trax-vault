@@ -958,9 +958,14 @@ export function reconcileScanAlbumsWithVault(albums: ScannedAlbum[]): void {
 
 			for (const trRow of vaultTrackRows) {
 				if (trRow.file_path) {
-					const rel = path.dirname(trRow.file_path.replace(/^[/\\]+/, '')).toLowerCase();
-					if (rel && rel !== '.' && rel !== '') {
-						vaultRelFolderMap.set(rel, trRow.album_id);
+					const dirPath = path.dirname(trRow.file_path);
+					const relFromMusic = path.relative(canonicalMusicDir, dirPath).replace(/\\/g, '/').toLowerCase();
+					if (relFromMusic && !relFromMusic.startsWith('..') && relFromMusic !== '.') {
+						vaultRelFolderMap.set(relFromMusic, trRow.album_id);
+					}
+					const rawRel = path.dirname(trRow.file_path.replace(/^[/\\]+/, '')).replace(/\\/g, '/').toLowerCase();
+					if (rawRel && rawRel !== '.' && rawRel !== '') {
+						vaultRelFolderMap.set(rawRel, trRow.album_id);
 					}
 				}
 			}
@@ -1684,23 +1689,41 @@ export async function importScannedAlbum(
 		}
 	}
 
-	const tracksData = chosenTracks.map((t) => ({
-		disc_number: t.disc_number,
-		track_number: t.track_number,
-		title: t.title,
-		artist: t.artist !== album.artist ? t.artist : null,
-		duration_ms: t.duration_ms,
-		format: t.format,
-		bitrate_kbps: t.bitrate_kbps,
-		sample_rate: t.sample_rate,
-		bits_per_sample: t.bits_per_sample,
-		quality_rating: t.quality_rating,
-		censorship: t.censorship,
-		lyrics: t.lyrics,
-		file_path: t.file_path,
-		lyrics_text: t.lyrics_content ?? null,
-		notes: `Imported from: ${path.basename(t.file_path)}`
-	}));
+	const tracksData = chosenTracks.map((t) => {
+		let trackCoverUrl = t.cover_url || null;
+		if (!trackCoverUrl && t.file_path) {
+			try {
+				const dir = path.dirname(t.file_path);
+				const stem = path.basename(t.file_path, path.extname(t.file_path));
+				for (const ext of ['.jpg', '.jpeg', '.png', '.webp']) {
+					const candidate = path.join(dir, `${stem}${ext}`);
+					if (fs.existsSync(candidate)) {
+						trackCoverUrl = `/api/library/cover?path=${encodeURIComponent(candidate)}`;
+						break;
+					}
+				}
+			} catch {}
+		}
+
+		return {
+			disc_number: t.disc_number,
+			track_number: t.track_number,
+			title: t.title,
+			artist: t.artist !== album.artist ? t.artist : null,
+			duration_ms: t.duration_ms,
+			format: t.format,
+			bitrate_kbps: t.bitrate_kbps,
+			sample_rate: t.sample_rate,
+			bits_per_sample: t.bits_per_sample,
+			quality_rating: t.quality_rating,
+			censorship: t.censorship,
+			lyrics: t.lyrics,
+			file_path: t.file_path,
+			lyrics_text: t.lyrics_content ?? null,
+			cover_url: trackCoverUrl,
+			notes: `Imported from: ${path.basename(t.file_path)}`
+		};
+	});
 
 	// If importing new tracks into an already-vaulted album (including Singles), append without duplicating
 	const existingTargetAlbumId =

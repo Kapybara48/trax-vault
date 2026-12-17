@@ -137,10 +137,17 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ error: 'No valid tracks found to import' }, { status: 400 });
 	}
 
-	// Validate selectedTrackPaths if provided
+	// Validate selectedTrackPaths if provided (canonicalize with realpathSync to match validatedTracks)
 	let validSelectedPaths: string[] | undefined = undefined;
 	if (Array.isArray(selectedTrackPaths)) {
-		validSelectedPaths = selectedTrackPaths.map((p: string) => path.resolve(p));
+		validSelectedPaths = selectedTrackPaths.map((p: string) => {
+			const resolved = path.resolve(p);
+			try {
+				return fs.realpathSync(resolved);
+			} catch {
+				return resolved;
+			}
+		});
 	}
 
 	const validatedAlbum: ScannedAlbum = {

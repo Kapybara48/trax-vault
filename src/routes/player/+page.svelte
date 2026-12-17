@@ -55,7 +55,8 @@
 		ArrowDownCircle,
 		BarChart3,
 		GripVertical,
-		Flag
+		Flag,
+		Share2
 	} from '@lucide/svelte';
 	import AddToPlaylistModal from '$lib/components/AddToPlaylistModal.svelte';
 	import DownloadsManagerModal from '$lib/components/DownloadsManagerModal.svelte';
@@ -229,6 +230,28 @@
 		queueToastTimer = setTimeout(() => {
 			queueToast = null;
 		}, 2200);
+	}
+
+	async function copySongLink(track: Track) {
+		if (typeof window === 'undefined') return;
+		const url = `${window.location.origin}/player?trackId=${track.id}${track.album_id ? `&albumId=${track.album_id}` : ''}`;
+		try {
+			if (navigator.clipboard && window.isSecureContext) {
+				await navigator.clipboard.writeText(url);
+			} else {
+				const ta = document.createElement('textarea');
+				ta.value = url;
+				ta.style.position = 'fixed';
+				ta.style.opacity = '0';
+				document.body.appendChild(ta);
+				ta.select();
+				document.execCommand('copy');
+				document.body.removeChild(ta);
+			}
+			triggerQueueToast(`Copied link: ${track.title}`);
+		} catch {
+			triggerQueueToast('Could not copy link');
+		}
 	}
 
 	function openTrackContextMenu(
@@ -1576,7 +1599,7 @@
 			}
 		}
 
-		if (data.initialTrackId && !player.currentTrack) {
+		if (data.initialTrackId && player.currentTrack?.id !== data.initialTrackId) {
 			let foundTrack: Track | undefined;
 			let foundAlbum: (typeof albums)[0] | undefined;
 			for (const alb of albums) {
@@ -5611,8 +5634,19 @@
 			</div>
 		</div>
 
-		<!-- Right Side Utilities (Lyrics Drawer Toggle, Queue, Volume) -->
+		<!-- Right Side Utilities (Share Link, Lyrics Drawer Toggle, Queue, Volume) -->
 		<div class="hidden sm:flex items-center justify-end gap-2 md:gap-3 sm:w-1/4 sm:min-w-[120px] md:min-w-[160px] max-w-[280px]">
+			{#if player.currentTrack}
+				<button
+					type="button"
+					onclick={() => player.currentTrack && copySongLink(player.currentTrack)}
+					class="p-2 rounded-xl transition cursor-pointer border bg-neutral-800/80 text-neutral-400 border-neutral-700/60 hover:text-emerald-300 hover:bg-neutral-700"
+					title="Copy shareable link to this song"
+				>
+					<Share2 class="w-4 h-4" />
+				</button>
+			{/if}
+
 			<!-- Lyrics Drawer Toggle -->
 			<button
 				type="button"
@@ -6505,6 +6539,18 @@
 				>
 					<Plus class="w-3.5 h-3.5 text-neutral-300" />
 					<span>Add to Playlist</span>
+				</button>
+
+				<button
+					type="button"
+					onclick={() => {
+						copySongLink(ctx.track);
+						trackContextMenu = null;
+					}}
+					class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+				>
+					<Share2 class="w-3.5 h-3.5 text-emerald-400" />
+					<span>Copy Song Link</span>
 				</button>
 
 				{#if ctx.track.album_id}

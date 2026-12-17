@@ -1,6 +1,22 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { scanFolderForTagger } from '$lib/server/tagger.js';
+
+function findCompanionCoverUrl(audioPath?: string | null): string | null {
+	if (!audioPath) return null;
+	try {
+		const dir = path.dirname(audioPath);
+		const stem = path.basename(audioPath, path.extname(audioPath));
+		for (const ext of ['.jpg', '.jpeg', '.png', '.webp']) {
+			const candidate = path.join(dir, `${stem}${ext}`);
+			if (fs.existsSync(candidate)) {
+				return `/api/library/cover?path=${encodeURIComponent(candidate)}`;
+			}
+		}
+	} catch {}
+	return null;
+}
 
 export const GET: RequestHandler = async ({ url, locals }) => {
 	if (!locals.user || !locals.permissions?.manage_tagger) {
@@ -19,6 +35,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 			filename: t.file_path ? path.basename(t.file_path) : t.title,
 			title: t.title,
 			artist: t.artist || folderData.folder_artist || 'Unknown Artist',
+			cover_url: findCompanionCoverUrl(t.file_path),
 			duration_ms: t.duration_ms || null,
 			track_number: t.track_number || idx + 1
 		}));

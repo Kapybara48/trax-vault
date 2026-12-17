@@ -1225,6 +1225,7 @@ export function createAlbum(
 		notes?: string | null;
 		file_path?: string | null;
 		lyrics_text?: string | null;
+		cover_url?: string | null;
 	}> = []
 ): number {
 	const insertAlbum = db.prepare(`
@@ -1233,8 +1234,8 @@ export function createAlbum(
 	`);
 
 	const insertTrack = db.prepare(`
-		INSERT INTO tracks (album_id, disc_number, track_number, title, artist, duration_ms, format, bitrate_kbps, sample_rate, bits_per_sample, quality_rating, censorship, lyrics, needs_attention, manually_checked, notes, file_path, lyrics_text)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO tracks (album_id, disc_number, track_number, title, artist, duration_ms, format, bitrate_kbps, sample_rate, bits_per_sample, quality_rating, censorship, lyrics, needs_attention, manually_checked, notes, file_path, lyrics_text, cover_url)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`);
 
 	const transaction = db.transaction(() => {
@@ -1286,7 +1287,8 @@ export function createAlbum(
 				t.manually_checked || 0,
 				t.notes?.trim() ?? null,
 				t.file_path?.trim() ?? null,
-				t.lyrics_text ?? null
+				t.lyrics_text ?? null,
+				t.cover_url?.trim() ?? null
 			);
 		}
 
@@ -1696,6 +1698,7 @@ export function addTrackToAlbum(
 		notes?: string | null;
 		file_path?: string | null;
 		lyrics_text?: string | null;
+		cover_url?: string | null;
 	}
 ): number {
 	let trackNumber = trackData.track_number;
@@ -1724,8 +1727,8 @@ export function addTrackToAlbum(
 	);
 
 	const result = db.prepare(`
-		INSERT INTO tracks (album_id, disc_number, track_number, title, artist, duration_ms, format, bitrate_kbps, sample_rate, bits_per_sample, quality_rating, censorship, lyrics, needs_attention, manually_checked, is_missing, notes, file_path, lyrics_text)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO tracks (album_id, disc_number, track_number, title, artist, duration_ms, format, bitrate_kbps, sample_rate, bits_per_sample, quality_rating, censorship, lyrics, needs_attention, manually_checked, is_missing, notes, file_path, lyrics_text, cover_url)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`).run(
 		albumId,
 		trackData.disc_number || 1,
@@ -1745,7 +1748,8 @@ export function addTrackToAlbum(
 		isMissing,
 		trackData.notes?.trim() ?? null,
 		trackData.file_path?.trim() ?? null,
-		trackData.lyrics_text ?? null
+		trackData.lyrics_text ?? null,
+		trackData.cover_url?.trim() ?? null
 	);
 
 	return Number(result.lastInsertRowid);

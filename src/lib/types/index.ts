@@ -291,6 +291,7 @@ export interface ScannedTrack {
 	musicbrainz_track_id: string | null;
 	musicbrainz_artist_id: string | null;
 	musicbrainz_releasegroup_id: string | null;
+	cover_url?: string | null;
 	in_vault?: boolean;
 	selected: boolean;
 }
