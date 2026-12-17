@@ -169,24 +169,38 @@
 			.trim();
 	}
 
+	const GENERIC_ALBUM_TITLES = new Set([
+		'singles',
+		'single',
+		'unknown album',
+		'greatest hits',
+		'loose tracks',
+		'misc',
+		'untitled'
+	]);
+
 	function findMatchingScannedAlbums(album: ScannedAlbum): ScannedAlbum[] {
 		const nTitle = normKey(album.title);
 		const nArtist = normKey(album.artist);
+		const requireArtistMatch = GENERIC_ALBUM_TITLES.has(nTitle);
 		return scannedAlbums.filter(
 			(other) =>
 				other.album_key !== album.album_key &&
 				(other.folder_path === album.folder_path ||
-					(normKey(other.title) === nTitle && (normKey(other.artist) === nArtist || nTitle.length > 3)))
+					(normKey(other.title) === nTitle &&
+						(normKey(other.artist) === nArtist || (!requireArtistMatch && nTitle.length > 3))))
 		);
 	}
 
 	function findMatchingVaultAlbums(album: ScannedAlbum): Album[] {
 		const nTitle = normKey(album.title);
 		const nArtist = normKey(album.artist);
+		const requireArtistMatch = GENERIC_ALBUM_TITLES.has(nTitle);
 		return vaultAlbums.filter(
 			(va) =>
 				va.id === album.existing_album_id ||
-				(normKey(va.title) === nTitle && (normKey(va.artist) === nArtist || nTitle.length > 3))
+				(normKey(va.title) === nTitle &&
+					(normKey(va.artist) === nArtist || (!requireArtistMatch && nTitle.length > 3)))
 		);
 	}
 
