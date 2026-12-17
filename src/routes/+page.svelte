@@ -32,7 +32,10 @@
 		ListMusic,
 		Filter,
 		Trash2,
-		Upload
+		Upload,
+		ChevronDown,
+		ChevronRight,
+		User
 	} from '@lucide/svelte';
 	import CustomCheckbox from '$lib/components/CustomCheckbox.svelte';
 	import CustomSelect from '$lib/components/CustomSelect.svelte';
@@ -43,6 +46,31 @@
 	import { confirmAction, alertAction } from '$lib/services/dialog.svelte.js';
 
 	let { data }: { data: PageData } = $props();
+
+	let collapsedSingleArtists = $state<Record<string, boolean>>({});
+
+	const groupedSingles = $derived.by(() => {
+		const map = new Map<string, { artist: string; albumId: number; tracks: Track[] }>();
+		for (const single of data.singlesTracks || []) {
+			const artistName = (single.album_artist || single.artist || 'Unknown Artist').trim();
+			const key = artistName.toLowerCase();
+			let group = map.get(key);
+			if (!group) {
+				group = { artist: artistName, albumId: single.album_id, tracks: [] };
+				map.set(key, group);
+			}
+			group.tracks.push(single);
+		}
+		return Array.from(map.values()).sort((a, b) => a.artist.localeCompare(b.artist));
+	});
+
+	function toggleSingleArtistGroup(artist: string) {
+		const key = artist.toLowerCase();
+		collapsedSingleArtists = {
+			...collapsedSingleArtists,
+			[key]: !collapsedSingleArtists[key]
+		};
+	}
 
 	let searchQuery = $state(data.searchQuery);
 	let selectedFormat = $state(data.activeFormat || 'all');
@@ -542,78 +570,125 @@
 			</section>
 		{/if}
 
-	<!-- VIEW 2: SINGLES VIEW (First-class singles with individual cover art) -->
+	<!-- VIEW 2: SINGLES VIEW (Grouped by artist, with individual cover art) -->
 	{:else if currentView === 'singles'}
-		{#if data.singlesTracks && data.singlesTracks.length > 0}
-			<section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-				{#each data.singlesTracks as single (single.id)}
-					{@const singleCover = single.cover_url || single.album_cover_url}
-					{@const singleArtist = single.artist || single.album_artist || 'Unknown Artist'}
-					<div class="group rounded-2xl border border-neutral-800 bg-neutral-900/50 hover:bg-neutral-900/80 hover:border-neutral-700 p-3 flex items-center gap-3 transition shadow-sm">
-						<a
-							href="/player?trackId={single.id}&albumId={single.album_id}"
-							class="relative h-14 w-14 rounded-xl overflow-hidden bg-neutral-950 border border-neutral-800 shrink-0 flex items-center justify-center group/art"
-							title="Play single"
-						>
-							{#if singleCover}
-								<img src={singleCover} alt={single.title} class="h-full w-full object-cover group-hover/art:scale-105 transition duration-300" />
-							{:else}
-								<Disc3 class="h-6 w-6 text-neutral-600" />
-							{/if}
-						</a>
-
-						<div class="min-w-0 flex-1">
-							<div class="flex items-center gap-1.5">
-								<a
-									href="/player?trackId={single.id}&albumId={single.album_id}"
-									class="text-sm font-bold text-white hover:text-emerald-400 truncate transition"
-									title={single.title}
-								>
-									{single.title}
-								</a>
-							</div>
-							<div class="text-xs text-neutral-400 truncate">{singleArtist}</div>
-							<div class="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
-								<span class="px-1.5 py-0.5 rounded font-bold border {getFormatBadgeClass(single.format)}">
-									{single.format}{#if single.bitrate_kbps} • {single.bitrate_kbps}k{/if}
-								</span>
-								{#if single.duration_ms}
-									<span class="text-neutral-500 font-mono">{formatDuration(single.duration_ms)}</span>
+		{#if groupedSingles.length > 0}
+			<section class="space-y-4">
+				{#each groupedSingles as group (group.artist.toLowerCase())}
+					{@const isCollapsed = !!collapsedSingleArtists[group.artist.toLowerCase()]}
+					<div class="rounded-2xl border border-neutral-800/80 bg-neutral-900/30 overflow-hidden">
+						<div class="flex items-center justify-between gap-3 px-4 py-3 bg-neutral-900/60 border-b {isCollapsed ? 'border-transparent' : 'border-neutral-800/70'}">
+							<button
+								type="button"
+								onclick={() => toggleSingleArtistGroup(group.artist)}
+								class="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer group"
+							>
+								{#if isCollapsed}
+									<ChevronRight class="h-4 w-4 text-neutral-500 group-hover:text-neutral-200 shrink-0 transition" />
+								{:else}
+									<ChevronDown class="h-4 w-4 text-neutral-400 group-hover:text-neutral-200 shrink-0 transition" />
 								{/if}
-								{#if single.needs_attention === 1}
-									<span class="px-1.5 py-0.5 rounded font-bold bg-amber-950/70 text-amber-300 border border-amber-700/50">
-										Needs Fix
-									</span>
-								{/if}
-							</div>
-						</div>
+								<div class="h-9 w-9 rounded-full overflow-hidden bg-neutral-800 border border-neutral-700/80 shrink-0 flex items-center justify-center">
+									<img
+										src="/api/artists/{encodeURIComponent(group.artist)}/avatar"
+										alt={group.artist}
+										class="h-full w-full object-cover"
+										onerror={(e) => {
+											(e.currentTarget as HTMLImageElement).style.display = 'none';
+										}}
+									/>
+									<User class="h-4 w-4 text-neutral-500" />
+								</div>
+								<div class="min-w-0">
+									<div class="text-sm font-bold text-white group-hover:text-emerald-300 truncate transition">
+										{group.artist}
+									</div>
+									<div class="text-[11px] text-neutral-400">
+										{group.tracks.length} {group.tracks.length === 1 ? 'single' : 'singles'}
+									</div>
+								</div>
+							</button>
 
-						<div class="flex flex-col items-end gap-1 shrink-0">
-							<div class="flex items-center gap-1">
+							<div class="flex items-center gap-1.5 shrink-0">
 								<a
-									href="/tagger?albumId={single.album_id}"
-									class="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-emerald-300 transition"
-									title="Tag in Tagger (Singles Mode)"
+									href="/tagger?albumId={group.albumId}"
+									class="flex items-center gap-1.5 rounded-lg border border-neutral-800 bg-neutral-950/70 hover:bg-neutral-800 px-2.5 py-1.5 text-[11px] font-semibold text-neutral-300 hover:text-emerald-300 transition"
+									title="Tag {group.artist}'s singles in Tagger"
 								>
 									<Sparkles class="h-3.5 w-3.5" />
+									<span class="hidden sm:inline">Tag Singles</span>
 								</a>
-								<a
-									href="/lrc-maker?trackId={single.id}"
-									class="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-emerald-300 transition"
-									title="Edit Lyrics in LRC Maker"
-								>
-									<FileText class="h-3.5 w-3.5" />
-								</a>
-								<button
-									type="button"
-									onclick={() => removeTrackFromVault(single.id, single.title)}
-									class="p-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900 border border-rose-800/40 text-rose-300 hover:text-white transition cursor-pointer"
-									title="Remove single from Vault"
-								>
-									<Trash2 class="h-3.5 w-3.5" />
-								</button>
 							</div>
 						</div>
+
+						{#if !isCollapsed}
+							<div class="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+								{#each group.tracks as single (single.id)}
+									{@const singleCover = single.cover_url || single.album_cover_url}
+									<div class="group rounded-xl border border-neutral-800/90 bg-neutral-900/60 hover:bg-neutral-900 hover:border-neutral-700 p-2.5 flex items-center gap-3 transition shadow-sm">
+										<a
+											href="/player?trackId={single.id}&albumId={single.album_id}"
+											class="relative h-12 w-12 rounded-lg overflow-hidden bg-neutral-950 border border-neutral-800 shrink-0 flex items-center justify-center group/art"
+											title="Play single"
+										>
+											{#if singleCover}
+												<img src={singleCover} alt={single.title} class="h-full w-full object-cover group-hover/art:scale-105 transition duration-300" />
+											{:else}
+												<Disc3 class="h-5 w-5 text-neutral-600" />
+											{/if}
+										</a>
+
+										<div class="min-w-0 flex-1">
+											<a
+												href="/player?trackId={single.id}&albumId={single.album_id}"
+												class="block text-sm font-bold text-white hover:text-emerald-400 truncate transition"
+												title={single.title}
+											>
+												{single.title}
+											</a>
+											<div class="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+												<span class="px-1.5 py-0.5 rounded font-bold border {getFormatBadgeClass(single.format)}">
+													{single.format}{#if single.bitrate_kbps} • {single.bitrate_kbps}k{/if}
+												</span>
+												{#if single.duration_ms}
+													<span class="text-neutral-500 font-mono">{formatDuration(single.duration_ms)}</span>
+												{/if}
+												{#if single.needs_attention === 1}
+													<span class="px-1.5 py-0.5 rounded font-bold bg-amber-950/70 text-amber-300 border border-amber-700/50">
+														Needs Fix
+													</span>
+												{/if}
+											</div>
+										</div>
+
+										<div class="flex items-center gap-1 shrink-0">
+											<a
+												href="/tagger?albumId={single.album_id}"
+												class="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-emerald-300 transition"
+												title="Tag in Tagger (Singles Mode)"
+											>
+												<Sparkles class="h-3.5 w-3.5" />
+											</a>
+											<a
+												href="/lrc-maker?trackId={single.id}"
+												class="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-emerald-300 transition"
+												title="Edit Lyrics in LRC Maker"
+											>
+												<FileText class="h-3.5 w-3.5" />
+											</a>
+											<button
+												type="button"
+												onclick={() => removeTrackFromVault(single.id, single.title)}
+												class="p-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900 border border-rose-800/40 text-rose-300 hover:text-white transition cursor-pointer"
+												title="Remove single from Vault"
+											>
+												<Trash2 class="h-3.5 w-3.5" />
+											</button>
+										</div>
+									</div>
+								{/each}
+							</div>
+						{/if}
 					</div>
 				{/each}
 			</section>
