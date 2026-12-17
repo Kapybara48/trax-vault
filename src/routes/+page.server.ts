@@ -1,6 +1,7 @@
 import type { PageServerLoad } from './$types.js';
-import { getAlbums, getStats, searchVaultTracks } from '$lib/server/db.js';
+import { getAlbums, getStats, searchVaultTracks, getSinglesTracks } from '$lib/server/db.js';
 import { parseSearchQuery } from '$lib/search.js';
+import { isSinglesAlbum } from '$lib/utils.js';
 import type { SearchFilters } from '$lib/types/index.js';
 
 export const load: PageServerLoad = async ({ url }) => {
@@ -14,7 +15,8 @@ export const load: PageServerLoad = async ({ url }) => {
 	const notLyrics = url.searchParams.get('notLyrics') || undefined;
 	const quality = url.searchParams.get('quality') || undefined;
 	const checked = url.searchParams.get('checked');
-	const view = (url.searchParams.get('view') || 'albums') as 'albums' | 'tracks';
+	const rawView = url.searchParams.get('view') || 'albums';
+	const view = (rawView === 'singles' || rawView === 'tracks' ? rawView : 'albums') as 'albums' | 'singles' | 'tracks';
 
 	let manuallyChecked: number | undefined = undefined;
 	if (checked === '1' || checked === 'true' || checked === 'checked') {
@@ -49,12 +51,15 @@ export const load: PageServerLoad = async ({ url }) => {
 		options.lyrics = undefined;
 	}
 
-	const albums = getAlbums(search, filter, options);
+	const allAlbums = getAlbums(search, filter, options);
+	const albums = allAlbums.filter((a) => !isSinglesAlbum(a));
+	const singlesTracks = getSinglesTracks(search, options);
 	const { tracks: matchingTracks, total: totalMatchingTracks } = searchVaultTracks(search, options, 200, 0);
 	const stats = getStats();
 
 	return {
 		albums,
+		singlesTracks,
 		matchingTracks,
 		totalMatchingTracks,
 		stats,

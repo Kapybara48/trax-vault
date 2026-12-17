@@ -70,11 +70,13 @@
 
 	// Local data collections (kept reactively synced when SvelteKit reloads page data)
 	let albums = $state<PlayerAlbum[]>([...data.albums]);
+	let singles = $state<Track[]>([...(data.singles || [])]);
 	let playlists = $state<PlayerPlaylist[]>([...data.playlists]);
 	let artists = $state<PlayerArtist[]>([...(data.artists || [])]);
 
 	$effect(() => {
 		albums = [...data.albums];
+		singles = [...(data.singles || [])];
 		playlists = [...data.playlists];
 		artists = [...(data.artists || [])];
 	});
@@ -111,8 +113,8 @@
 		}
 	}
 
-	// Library Switcher Tab: 'albums' vs 'artists' vs 'songs' vs 'playlists'
-	let libraryTab = $state<'albums' | 'artists' | 'songs' | 'playlists'>(
+	// Library Switcher Tab: 'albums' vs 'singles' vs 'artists' vs 'songs' vs 'playlists'
+	let libraryTab = $state<'albums' | 'singles' | 'artists' | 'songs' | 'playlists'>(
 		data.initialView === 'playlists' ? 'playlists' : (data.initialView === 'artists' ? 'artists' : 'albums')
 	);
 
@@ -610,10 +612,37 @@
 		return list;
 	});
 
-	// Flat list of all tracks across all albums for song searching
-	const allLibraryTracks = $derived(
-		albums.flatMap((a) => a.tracks)
-	);
+	// Flat list of all tracks across all albums and singles for song searching
+	const allLibraryTracks = $derived([
+		...albums.flatMap((a) => a.tracks),
+		...singles
+	]);
+
+	// Filtered library singles
+	let filteredSingles = $derived.by(() => {
+		let list = singles;
+		if (librarySearch.trim()) {
+			const q = librarySearch.trim().toLowerCase();
+			list = list.filter(
+				(t) =>
+					t.title.toLowerCase().includes(q) ||
+					(t.artist && t.artist.toLowerCase().includes(q)) ||
+					(t.album_artist && t.album_artist.toLowerCase().includes(q))
+			);
+		}
+		return list;
+	});
+
+	function playSingleTrack(track: Track, listContext?: Track[], startTimeSec?: number) {
+		const queue = (listContext || filteredSingles || singles).filter((t) => t.is_missing !== 1);
+		const syntheticSingleAlbum = {
+			id: track.album_id,
+			title: track.title,
+			artist: track.artist || track.album_artist || 'Unknown Artist',
+			cover_url: track.cover_url || track.album_cover_url || null
+		};
+		player.playTrack(track, syntheticSingleAlbum as any, queue.length > 0 ? queue : [track], undefined, startTimeSec);
+	}
 
 	// Filtered library songs
 	let filteredSongs = $derived.by(() => {
@@ -1627,6 +1656,14 @@
 						undefined,
 						data.initialTimeSeconds ?? undefined
 					);
+				} else {
+					const foundSingle = singles.find((s) => s.id === data.initialTrackId);
+					if (foundSingle) {
+						const artName = foundSingle.artist || foundSingle.album_artist || '';
+						const art = artists.find((a) => a.name.toLowerCase() === artName.toLowerCase());
+						if (art) selectArtist(art);
+						playSingleTrack(foundSingle, singles, data.initialTimeSeconds ?? undefined);
+					}
 				}
 			}
 		}
@@ -3237,50 +3274,66 @@
 					</div>
 				</div>
 
-				<!-- Segmented Switcher: Albums vs Artists vs Songs vs Playlists -->
-				<div class="grid grid-cols-4 p-0.5 rounded-xl bg-neutral-950/80 border border-neutral-800 mb-2.5">
+				<!-- Segmented Switcher: Albums vs Singles vs Artists vs Songs vs Playlists -->
+				<div class="grid grid-cols-5 p-0.5 rounded-xl bg-neutral-950/80 border border-neutral-800 mb-2.5">
 					<button
 						type="button"
 						onclick={() => (libraryTab = 'albums')}
-						class="flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer {libraryTab === 'albums'
+						class="flex items-center justify-center gap-1 py-1.5 rounded-lg text-[10px] font-semibold transition cursor-pointer {libraryTab === 'albums'
 							? 'bg-neutral-800 text-white shadow-sm'
 							: 'text-neutral-400 hover:text-neutral-200'}"
+						title="Albums"
 					>
-						<Disc3 class="w-3 h-3 {libraryTab === 'albums' ? 'text-emerald-400' : ''}" />
+						<Disc3 class="w-3 h-3 shrink-0 {libraryTab === 'albums' ? 'text-emerald-400' : ''}" />
 						<span class="truncate">Albums</span>
 					</button>
 
 					<button
 						type="button"
-						onclick={() => (libraryTab = 'artists')}
-						class="flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer {libraryTab === 'artists'
+						onclick={() => (libraryTab = 'singles')}
+						class="flex items-center justify-center gap-1 py-1.5 rounded-lg text-[10px] font-semibold transition cursor-pointer {libraryTab === 'singles'
 							? 'bg-neutral-800 text-white shadow-sm'
 							: 'text-neutral-400 hover:text-neutral-200'}"
+						title="Singles"
 					>
-						<User class="w-3 h-3 {libraryTab === 'artists' ? 'text-emerald-400' : ''}" />
+						<Sparkles class="w-3 h-3 shrink-0 {libraryTab === 'singles' ? 'text-emerald-400' : ''}" />
+						<span class="truncate">Singles</span>
+					</button>
+
+					<button
+						type="button"
+						onclick={() => (libraryTab = 'artists')}
+						class="flex items-center justify-center gap-1 py-1.5 rounded-lg text-[10px] font-semibold transition cursor-pointer {libraryTab === 'artists'
+							? 'bg-neutral-800 text-white shadow-sm'
+							: 'text-neutral-400 hover:text-neutral-200'}"
+						title="Artists"
+					>
+						<User class="w-3 h-3 shrink-0 {libraryTab === 'artists' ? 'text-emerald-400' : ''}" />
 						<span class="truncate">Artists</span>
 					</button>
 
 					<button
 						type="button"
 						onclick={() => (libraryTab = 'songs')}
-						class="flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer {libraryTab === 'songs'
+						class="flex items-center justify-center gap-1 py-1.5 rounded-lg text-[10px] font-semibold transition cursor-pointer {libraryTab === 'songs'
 							? 'bg-neutral-800 text-white shadow-sm'
 							: 'text-neutral-400 hover:text-neutral-200'}"
+						title="Songs"
 					>
-						<Music class="w-3 h-3 {libraryTab === 'songs' ? 'text-emerald-400' : ''}" />
+						<Music class="w-3 h-3 shrink-0 {libraryTab === 'songs' ? 'text-emerald-400' : ''}" />
 						<span class="truncate">Songs</span>
 					</button>
 
 					<button
 						type="button"
 						onclick={() => (libraryTab = 'playlists')}
-						class="flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer {libraryTab === 'playlists'
+						class="flex items-center justify-center gap-1 py-1.5 rounded-lg text-[10px] font-semibold transition cursor-pointer {libraryTab === 'playlists'
 							? 'bg-neutral-800 text-white shadow-sm'
 							: 'text-neutral-400 hover:text-neutral-200'}"
+						title="Playlists"
 					>
-						<ListMusic class="w-3 h-3 {libraryTab === 'playlists' ? 'text-emerald-400' : ''}" />
-						<span class="truncate">Playlists</span>
+						<ListMusic class="w-3 h-3 shrink-0 {libraryTab === 'playlists' ? 'text-emerald-400' : ''}" />
+						<span class="truncate">Lists</span>
 					</button>
 				</div>
 
@@ -3408,6 +3461,44 @@
 							</button>
 						</div>
 					{/each}
+				{:else if libraryTab === 'singles'}
+					{#each filteredSingles as single (single.id)}
+						{@const isActiveSingle = player.currentTrack?.id === single.id}
+						{@const singleCover = single.cover_url || single.album_cover_url}
+						<div
+							role="button"
+							tabindex="0"
+							onclick={() => playSingleTrack(single, filteredSingles)}
+							oncontextmenu={(e) => openTrackContextMenu(e, single)}
+							onkeydown={(e) => {
+								if (e.key === 'Enter' || e.key === ' ') playSingleTrack(single, filteredSingles);
+							}}
+							class="w-full text-left flex items-center gap-2.5 p-2 rounded-xl transition cursor-pointer group/row {isActiveSingle
+								? 'bg-emerald-950/60 border border-emerald-500/40'
+								: 'hover:bg-neutral-800/60 border border-transparent'}"
+						>
+							<div class="w-10 h-10 rounded-lg bg-neutral-950 overflow-hidden shrink-0 border border-neutral-800 relative flex items-center justify-center">
+								{#if singleCover}
+									<img src={singleCover} alt={single.title} class="w-full h-full object-cover" />
+								{:else}
+									<Disc3 class="w-4 h-4 text-neutral-600" />
+								{/if}
+							</div>
+							<div class="min-w-0 flex-1">
+								<div class="text-xs font-semibold truncate {isActiveSingle ? 'text-emerald-300' : 'text-neutral-100 group-hover/row:text-white'}">
+									{single.title}
+								</div>
+								<div class="text-[11px] text-neutral-400 truncate">
+									{single.artist || single.album_artist || 'Unknown Artist'}
+								</div>
+							</div>
+						</div>
+					{/each}
+					{#if filteredSingles.length === 0}
+						<div class="p-6 text-center text-xs text-neutral-500">
+							No singles found
+						</div>
+					{/if}
 				{:else if libraryTab === 'artists'}
 					{#each filteredArtists as artist}
 						{@const isSelected = selectedType === 'artist' && selectedArtist?.name.toLowerCase() === artist.name.toLowerCase()}
@@ -5056,6 +5147,59 @@
 											</h4>
 											<p class="text-[10px] text-neutral-400 truncate mt-0.5">
 												{alb.release_year || 'Unknown Year'} &bull; {alb.tracks.length} {alb.tracks.length === 1 ? 'song' : 'songs'}
+											</p>
+										</div>
+									</div>
+								{/each}
+							</div>
+						</div>
+					{/if}
+
+					<!-- Section 1b: Artist Singles (Spotify-style individual cards with own covers) -->
+					{#if selectedArtist.singles && selectedArtist.singles.length > 0}
+						<div class="space-y-2.5">
+							<div class="flex items-center justify-between">
+								<h3 class="text-xs font-bold uppercase tracking-wider text-neutral-300 flex items-center gap-1.5">
+									<Sparkles class="w-3.5 h-3.5 text-emerald-400" />
+									<span>Singles ({selectedArtist.singles.length})</span>
+								</h3>
+							</div>
+
+							<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
+								{#each selectedArtist.singles as single (single.id)}
+									{@const isPlayingThis = player.currentTrack?.id === single.id}
+									{@const singleCover = single.cover_url || single.album_cover_url}
+									<div
+										role="button"
+										tabindex="0"
+										onclick={() => playSingleTrack(single, selectedArtist?.singles)}
+										oncontextmenu={(e) => openTrackContextMenu(e, single)}
+										onkeydown={(e) => {
+											if (e.key === 'Enter' || e.key === ' ') playSingleTrack(single, selectedArtist?.singles);
+										}}
+										class="group/alb p-2.5 rounded-2xl border transition cursor-pointer text-left flex flex-col space-y-2 shadow-sm {isPlayingThis
+											? 'bg-emerald-950/40 border-emerald-500/50'
+											: 'bg-neutral-950/60 border-neutral-800/80 hover:bg-neutral-850 hover:border-neutral-700'}"
+									>
+										<div class="aspect-square rounded-xl overflow-hidden bg-neutral-900 border border-neutral-800 relative shadow-inner">
+											{#if singleCover}
+												<img src={singleCover} alt={single.title} class="w-full h-full object-cover group-hover/alb:scale-105 transition duration-300" />
+											{:else}
+												<div class="w-full h-full flex items-center justify-center text-neutral-600">
+													<Disc3 class="w-8 h-8 opacity-40" />
+												</div>
+											{/if}
+											<div class="absolute bottom-2 right-2 w-8 h-8 rounded-full bg-emerald-500 text-neutral-950 flex items-center justify-center shadow-lg opacity-0 group-hover/alb:opacity-100 translate-y-1 group-hover/alb:translate-y-0 transition">
+												<Play class="w-4 h-4 fill-current ml-0.5" />
+											</div>
+										</div>
+
+										<div class="min-w-0">
+											<h4 class="text-xs font-bold truncate transition {isPlayingThis ? 'text-emerald-300' : 'text-neutral-100 group-hover/alb:text-emerald-400'}">
+												{single.title}
+											</h4>
+											<p class="text-[10px] text-neutral-400 truncate mt-0.5">
+												Single{#if single.duration_ms} &bull; {formatTime(single.duration_ms / 1000)}{/if}
 											</p>
 										</div>
 									</div>

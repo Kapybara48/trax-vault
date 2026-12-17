@@ -48,7 +48,7 @@
 	let selectedFormat = $state(data.activeFormat || 'all');
 	let selectedCensorship = $state(data.activeCensorship || 'all');
 	let selectedLyrics = $state(data.activeLyrics || 'all');
-	let currentView = $state<'albums' | 'tracks'>(data.activeView || 'albums');
+	let currentView = $state<'albums' | 'singles' | 'tracks'>(data.activeView || 'albums');
 	let showUploadModal = $state(false);
 
 	let selectedAlbumIds = $state<number[]>([]);
@@ -159,7 +159,7 @@
 		format?: string;
 		censor?: string;
 		lyrics?: string;
-		view?: 'albums' | 'tracks';
+		view?: 'albums' | 'singles' | 'tracks';
 	} = {}) {
 		selectedAlbumIds = [];
 		const params = new URLSearchParams(window.location.search);
@@ -304,6 +304,14 @@
 					>
 						<Grid class="h-3.5 w-3.5" />
 						<span>Albums ({data.albums.length})</span>
+					</button>
+					<button
+						type="button"
+						onclick={() => applyFilters({ view: 'singles' })}
+						class="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer {currentView === 'singles' ? 'bg-emerald-600 text-white' : 'text-neutral-400 hover:text-white'}"
+					>
+						<Music class="h-3.5 w-3.5" />
+						<span>Singles ({data.singlesTracks?.length || 0})</span>
 					</button>
 					<button
 						type="button"
@@ -534,7 +542,94 @@
 			</section>
 		{/if}
 
-	<!-- VIEW 2: SONG FILES VIEW (Show all files matching !flac, etc.) -->
+	<!-- VIEW 2: SINGLES VIEW (First-class singles with individual cover art) -->
+	{:else if currentView === 'singles'}
+		{#if data.singlesTracks && data.singlesTracks.length > 0}
+			<section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+				{#each data.singlesTracks as single (single.id)}
+					{@const singleCover = single.cover_url || single.album_cover_url}
+					{@const singleArtist = single.artist || single.album_artist || 'Unknown Artist'}
+					<div class="group rounded-2xl border border-neutral-800 bg-neutral-900/50 hover:bg-neutral-900/80 hover:border-neutral-700 p-3 flex items-center gap-3 transition shadow-sm">
+						<a
+							href="/player?trackId={single.id}&albumId={single.album_id}"
+							class="relative h-14 w-14 rounded-xl overflow-hidden bg-neutral-950 border border-neutral-800 shrink-0 flex items-center justify-center group/art"
+							title="Play single"
+						>
+							{#if singleCover}
+								<img src={singleCover} alt={single.title} class="h-full w-full object-cover group-hover/art:scale-105 transition duration-300" />
+							{:else}
+								<Disc3 class="h-6 w-6 text-neutral-600" />
+							{/if}
+						</a>
+
+						<div class="min-w-0 flex-1">
+							<div class="flex items-center gap-1.5">
+								<a
+									href="/player?trackId={single.id}&albumId={single.album_id}"
+									class="text-sm font-bold text-white hover:text-emerald-400 truncate transition"
+									title={single.title}
+								>
+									{single.title}
+								</a>
+							</div>
+							<div class="text-xs text-neutral-400 truncate">{singleArtist}</div>
+							<div class="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+								<span class="px-1.5 py-0.5 rounded font-bold border {getFormatBadgeClass(single.format)}">
+									{single.format}{#if single.bitrate_kbps} • {single.bitrate_kbps}k{/if}
+								</span>
+								{#if single.duration_ms}
+									<span class="text-neutral-500 font-mono">{formatDuration(single.duration_ms)}</span>
+								{/if}
+								{#if single.needs_attention === 1}
+									<span class="px-1.5 py-0.5 rounded font-bold bg-amber-950/70 text-amber-300 border border-amber-700/50">
+										Needs Fix
+									</span>
+								{/if}
+							</div>
+						</div>
+
+						<div class="flex flex-col items-end gap-1 shrink-0">
+							<div class="flex items-center gap-1">
+								<a
+									href="/tagger?albumId={single.album_id}"
+									class="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-emerald-300 transition"
+									title="Tag in Tagger (Singles Mode)"
+								>
+									<Sparkles class="h-3.5 w-3.5" />
+								</a>
+								<a
+									href="/lrc-maker?trackId={single.id}"
+									class="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-emerald-300 transition"
+									title="Edit Lyrics in LRC Maker"
+								>
+									<FileText class="h-3.5 w-3.5" />
+								</a>
+								<button
+									type="button"
+									onclick={() => removeTrackFromVault(single.id, single.title)}
+									class="p-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900 border border-rose-800/40 text-rose-300 hover:text-white transition cursor-pointer"
+									title="Remove single from Vault"
+								>
+									<Trash2 class="h-3.5 w-3.5" />
+								</button>
+							</div>
+						</div>
+					</div>
+				{/each}
+			</section>
+		{:else}
+			<section class="flex flex-col items-center justify-center rounded-3xl border border-dashed border-neutral-800 bg-neutral-900/20 py-16 text-center">
+				<div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-neutral-800/80 text-emerald-400 mb-3">
+					<Music class="h-7 w-7" />
+				</div>
+				<h3 class="text-base font-bold text-neutral-100">No singles found</h3>
+				<p class="mt-1 max-w-sm text-xs text-neutral-400">
+					Add singles via Batch yt-dlp or Scanner (Import as Singles) and they will appear here with their own cover art.
+				</p>
+			</section>
+		{/if}
+
+	<!-- VIEW 3: SONG FILES VIEW (Show all files matching !flac, etc.) -->
 	{:else}
 		{#if tracksList.length > 0}
 			<section class="space-y-3">

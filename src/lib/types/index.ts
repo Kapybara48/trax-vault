@@ -94,6 +94,7 @@ export interface Album {
 	media_type: string | null;
 	notes: string | null;
 	fixer_rules?: string | null;
+	is_singles_container?: number;
 	created_at: string;
 	updated_at: string;
 	// Computed / joined fields

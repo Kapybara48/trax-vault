@@ -269,10 +269,33 @@ export async function handleSubsonicCoverArt(
 		if (!isNaN(trackId)) {
 			const track = getTrackById(trackId);
 			if (track) {
-				const albRes = getAlbumById(track.album_id);
-				if (albRes) {
-					imageDiskPath = parseCoverUrlToDiskPath(albRes.album.cover_url);
+				// 1. Prefer per-track cover_url (e.g. Singles with individual artwork)
+				if (track.cover_url) {
+					imageDiskPath = parseCoverUrlToDiskPath(track.cover_url);
 				}
+				// 2. Check companion <songStem>.jpg/.png/.webp next to the audio file
+				if (!imageDiskPath && track.file_path) {
+					const resolvedTrack = resolveTrackFilePath(track);
+					if (resolvedTrack) {
+						const dir = path.dirname(resolvedTrack);
+						const stem = path.basename(resolvedTrack, path.extname(resolvedTrack));
+						for (const ext of ['.jpg', '.jpeg', '.png', '.webp']) {
+							const companion = path.join(dir, `${stem}${ext}`);
+							if (fs.existsSync(companion)) {
+								imageDiskPath = companion;
+								break;
+							}
+						}
+					}
+				}
+				// 3. Fallback to album cover_url
+				if (!imageDiskPath) {
+					const albRes = getAlbumById(track.album_id);
+					if (albRes) {
+						imageDiskPath = parseCoverUrlToDiskPath(albRes.album.cover_url);
+					}
+				}
+				// 4. Fallback to album folder cover.jpg
 				if (!imageDiskPath && track.file_path) {
 					const resolvedTrack = resolveTrackFilePath(track);
 					if (resolvedTrack) {

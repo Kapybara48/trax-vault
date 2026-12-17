@@ -371,6 +371,11 @@ if (!columnExists('tracks', 'cover_url')) {
 	db.exec(`ALTER TABLE tracks ADD COLUMN cover_url TEXT;`);
 }
 
+if (!columnExists('albums', 'is_singles_container')) {
+	db.exec(`ALTER TABLE albums ADD COLUMN is_singles_container INTEGER NOT NULL DEFAULT 0;`);
+}
+db.exec(`UPDATE albums SET is_singles_container = 1 WHERE LOWER(TRIM(title)) = 'singles' AND is_singles_container = 0;`);
+
 db.exec(`
 	CREATE TABLE IF NOT EXISTS internet_radio_stations (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1229,8 +1234,8 @@ export function createAlbum(
 	}> = []
 ): number {
 	const insertAlbum = db.prepare(`
-		INSERT INTO albums (musicbrainz_id, title, artist, release_year, genre, cover_url, media_type, notes)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO albums (musicbrainz_id, title, artist, release_year, genre, cover_url, media_type, notes, is_singles_container)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`);
 
 	const insertTrack = db.prepare(`
@@ -1247,7 +1252,8 @@ export function createAlbum(
 			albumData.genre?.trim() ?? null,
 			albumData.cover_url?.trim() ?? null,
 			albumData.media_type?.trim() ?? 'Digital',
-			albumData.notes?.trim() ?? null
+			albumData.notes?.trim() ?? null,
+			albumData.title.trim().toLowerCase() === 'singles' ? 1 : 0
 		);
 
 		const albumId = Number(result.lastInsertRowid);
@@ -4119,6 +4125,72 @@ export function deleteCustomRole(id: number): { deleted: boolean; error?: string
 		return info.changes > 0;
 	});
 	return { deleted: tx() };
+}
+
+/**
+ * Returns all individual tracks stored inside internal "Singles" containers,
+ * optionally filtered by search text or quality/format/issue flags.
+ */
+export function getSinglesTracks(search?: string, options?: SearchFilters): Track[] {
+	const conditions: string[] = [`(a.is_singles_container = 1 OR LOWER(TRIM(a.title)) = 'singles')`];
+	const params: any[] = [];
+
+	if (search && search.trim()) {
+		const term = `%${search.trim()}%`;
+		conditions.push(`(t.title LIKE ? OR COALESCE(t.artist, a.artist) LIKE ? OR a.artist LIKE ?)`);
+		params.push(term, term, term);
+	}
+	if (options?.filter === 'needs_attention') {
+		conditions.push(`t.needs_attention = 1`);
+	}
+	if (options?.format) {
+		conditions.push(`t.format = ?`);
+		params.push(options.format);
+	}
+	if (options?.notFormat) {
+		conditions.push(`t.format != ?`);
+		params.push(options.notFormat);
+	}
+	if (options?.censorship) {
+		conditions.push(`t.censorship = ?`);
+		params.push(options.censorship);
+	}
+	if (options?.notCensorship) {
+		conditions.push(`t.censorship != ?`);
+		params.push(options.notCensorship);
+	}
+	if (options?.lyrics) {
+		conditions.push(`t.lyrics = ?`);
+		params.push(options.lyrics);
+	}
+	if (options?.notLyrics) {
+		conditions.push(`t.lyrics != ?`);
+		params.push(options.notLyrics);
+	}
+	if (options?.quality) {
+		conditions.push(`t.quality_rating = ?`);
+		params.push(options.quality);
+	}
+	if (options?.manuallyChecked !== undefined) {
+		conditions.push(`t.manually_checked = ?`);
+		params.push(options.manuallyChecked);
+	}
+
+	const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+	return db
+		.prepare(
+			`SELECT
+				t.*,
+				a.title as album_title,
+				a.artist as album_artist,
+				COALESCE(t.cover_url, a.cover_url) as album_cover_url,
+				a.release_year as album_year
+			 FROM tracks t
+			 JOIN albums a ON a.id = t.album_id
+			 ${whereClause}
+			 ORDER BY COALESCE(t.artist, a.artist) COLLATE NOCASE ASC, t.title COLLATE NOCASE ASC`
+		)
+		.all(...params) as Track[];
 }
 
 

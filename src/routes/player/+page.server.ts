@@ -1,7 +1,7 @@
 import type { PageServerLoad } from './$types.js';
 import { db, getAlbums, getUserPlaylists } from '$lib/server/db.js';
 import { encodeArtistId } from '$lib/server/subsonic/artist.js';
-import { isGenericArtist } from '$lib/utils.js';
+import { isGenericArtist, isSinglesAlbum } from '$lib/utils.js';
 import type { Album, Track, Playlist } from '$lib/types/index.js';
 
 export interface PlayerAlbum extends Album {
@@ -27,6 +27,7 @@ export interface PlayerArtist {
 	musicbrainz_id?: string | null;
 	lastfm_url?: string | null;
 	albums: PlayerAlbum[];
+	singles: Track[];
 	tracks: Track[];
 }
 
@@ -106,10 +107,20 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		tracksByAlbum.set(tr.album_id, existing);
 	}
 
-	const albums: PlayerAlbum[] = rawAlbums.map((alb) => ({
+	const allPlayerAlbums: PlayerAlbum[] = rawAlbums.map((alb) => ({
 		...alb,
 		tracks: tracksByAlbum.get(alb.id) || []
 	}));
+
+	const albums: PlayerAlbum[] = allPlayerAlbums.filter((alb) => !isSinglesAlbum(alb));
+	const singles: Track[] = allPlayerAlbums
+		.filter((alb) => isSinglesAlbum(alb))
+		.flatMap((alb) => alb.tracks)
+		.sort((a, b) =>
+			(a.artist || a.album_artist || '').localeCompare(b.artist || b.album_artist || '', undefined, {
+				sensitivity: 'base'
+			}) || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })
+		);
 
 	// Fetch user's playlists
 	const rawPlaylists = getUserPlaylists(userId);
@@ -159,16 +170,18 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		tracks: tracksByPlaylist.get(pl.id) || []
 	}));
 
-	// Aggregate artists and their discography / songs
+	// Aggregate artists and their discography / singles / songs
 	const artistsMap = new Map<string, {
 		name: string;
 		albumIds: Set<number>;
 		cover_url: string | null;
 		albums: PlayerAlbum[];
+		singles: Track[];
 		tracks: Track[];
 	}>();
 
-	for (const alb of albums) {
+	for (const alb of allPlayerAlbums) {
+		const isSinglesContainer = isSinglesAlbum(alb);
 		const albArtist = alb.artist?.trim() || 'Unknown Artist';
 		const key = albArtist.toLowerCase();
 		let entry = artistsMap.get(key);
@@ -176,13 +189,14 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			entry = {
 				name: albArtist,
 				albumIds: new Set<number>(),
-				cover_url: alb.cover_url || null,
+				cover_url: alb.cover_url || alb.tracks.find((t) => t.cover_url)?.cover_url || null,
 				albums: [],
+				singles: [],
 				tracks: []
 			};
 			artistsMap.set(key, entry);
 		}
-		if (!entry.albumIds.has(alb.id)) {
+		if (!isSinglesContainer && !entry.albumIds.has(alb.id)) {
 			entry.albumIds.add(alb.id);
 			entry.albums.push(alb);
 			if (!entry.cover_url && alb.cover_url) {
@@ -191,6 +205,12 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		}
 		for (const tr of alb.tracks) {
 			entry.tracks.push(tr);
+			if (isSinglesContainer) {
+				entry.singles.push(tr);
+				if (!entry.cover_url && tr.cover_url) {
+					entry.cover_url = tr.cover_url;
+				}
+			}
 		}
 	}
 
@@ -227,6 +247,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 				musicbrainz_id: m?.musicbrainz_id || null,
 				lastfm_url: m?.lastfm_url || null,
 				albums: a.albums,
+				singles: a.singles,
 				tracks: a.tracks
 			};
 		})
@@ -234,6 +255,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 
 	return {
 		albums,
+		singles,
 		playlists,
 		artists,
 		initialAlbumId,

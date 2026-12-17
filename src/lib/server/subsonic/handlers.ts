@@ -1,5 +1,6 @@
 import path from 'node:path';
 import fs from 'node:fs';
+import { isSinglesAlbum } from '$lib/utils.js';
 import {
 	db,
 	getAlbumById,
@@ -80,10 +81,12 @@ export function trackToSubsonicSong(
 	album?: Album | null,
 	isStarred: boolean = false
 ): Record<string, any> {
-	const albumTitle = track.album_title || album?.title || 'Unknown Album';
+	const isSingleTrack =
+		isSinglesAlbum(album) || (track.album_title || '').trim().toLowerCase() === 'singles';
+	const albumTitle = isSingleTrack ? track.title : (track.album_title || album?.title || 'Unknown Album');
 	const artistName = track.artist || track.album_artist || album?.artist || 'Unknown Artist';
 	const albumArtistName = track.album_artist || album?.artist || artistName;
-	const albumId = (track.album_id || album?.id || '').toString();
+	const albumId = isSingleTrack ? `al-single-${track.id}` : (track.album_id || album?.id || '').toString();
 	const artistId = encodeArtistId(artistName);
 	const albumArtistId = encodeArtistId(albumArtistName);
 	const durationSeconds = Math.round((track.duration_ms || 0) / 1000);
@@ -189,6 +192,60 @@ export function albumToSubsonicAlbum(
 	}
 
 	return alb;
+}
+
+function singleTrackToSubsonicAlbum(
+	track: Track,
+	containerAlbum: Album,
+	isStarred = false,
+	includeSong = false
+): Record<string, any> {
+	const artistName = track.artist || containerAlbum.artist || 'Unknown Artist';
+	const artistId = encodeArtistId(artistName);
+	const durationSeconds = Math.round((track.duration_ms || 0) / 1000);
+	const alb: Record<string, any> = {
+		id: `al-single-${track.id}`,
+		name: track.title,
+		title: track.title,
+		album: track.title,
+		artist: artistName,
+		artistId,
+		artists: [{ id: artistId, name: artistName }],
+		coverArt: `tr-${track.id}`,
+		songCount: 1,
+		duration: durationSeconds,
+		created: formatIsoDate(track.created_at),
+		isDir: true,
+		isVideo: false,
+		parent: artistId,
+		year: (track as any).year || containerAlbum.release_year || undefined,
+		genre: containerAlbum.genre || undefined
+	};
+	if (isStarred) {
+		alb.starred = formatIsoDate(track.created_at) || new Date().toISOString();
+	}
+	if (includeSong) {
+		alb.song = [trackToSubsonicSong(track, containerAlbum, isStarred)];
+	}
+	return alb;
+}
+
+function expandAlbumsWithVirtualSingles(albums: Album[], userId: number): Record<string, any>[] {
+	const out: Record<string, any>[] = [];
+	for (const a of albums) {
+		if (isSinglesAlbum(a)) {
+			const res = getAlbumById(a.id);
+			const tracks = (res?.tracks || []).filter((t) => t.is_missing !== 1 && !!t.file_path);
+			for (const t of tracks) {
+				const isTrackStarred = isItemStarred(userId, 'track', t.id);
+				out.push(singleTrackToSubsonicAlbum(t, a, isTrackStarred, false));
+			}
+		} else {
+			const isAlbumStarred = isItemStarred(userId, 'album', a.id);
+			out.push(albumToSubsonicAlbum(a, undefined, isAlbumStarred));
+		}
+	}
+	return out;
 }
 
 // Subsonic API Handlers
@@ -536,17 +593,15 @@ export const subsonicHandlers: Record<
 
 		const isArtistStarred = isItemStarred(user.id, 'artist', artistName as any);
 		const token = encodeArtistId(artistName);
+		const expandedAlbums = expandAlbumsWithVirtualSingles(albums, user.id);
 		const artistObj: Record<string, any> = {
 			id: token,
 			name: artistName,
-			albumCount: albums.length,
+			albumCount: expandedAlbums.length,
 			coverArt: token,
 			artistImageUrl: `/rest/getCoverArt.view?id=${token}`,
 			roles: ['artist'],
-			album: albums.map((a) => {
-				const isAlbumStarred = isItemStarred(user.id, 'album', a.id);
-				return albumToSubsonicAlbum(a, undefined, isAlbumStarred);
-			})
+			album: expandedAlbums
 		};
 
 		if (isArtistStarred) {
@@ -654,7 +709,29 @@ export const subsonicHandlers: Record<
 	},
 
 	getAlbum: async (params, user) => {
-		const rawId = (params.id || '').toString().replace(/^[a-z]+-/, '');
+		const rawParam = (params.id || '').toString();
+		if (rawParam.startsWith('al-single-')) {
+			const trackId = parseInt(rawParam.substring('al-single-'.length), 10);
+			if (isNaN(trackId)) {
+				return { error: { code: SubsonicErrorCode.REQUIRED_PARAM_MISSING, message: "Valid 'id' is required" } };
+			}
+			const track = getTrackById(trackId);
+			if (!track || track.is_missing === 1 || !track.file_path) {
+				return { error: { code: SubsonicErrorCode.DATA_NOT_FOUND, message: 'Single not found' } };
+			}
+			const albRes = getAlbumById(track.album_id);
+			if (!albRes) {
+				return { error: { code: SubsonicErrorCode.DATA_NOT_FOUND, message: 'Single not found' } };
+			}
+			const isStarred = isItemStarred(user.id, 'track', trackId);
+			return {
+				data: {
+					album: singleTrackToSubsonicAlbum(track, albRes.album, isStarred, true)
+				}
+			};
+		}
+
+		const rawId = rawParam.replace(/^[a-z]+-/, '');
 		const albumId = parseInt(rawId, 10);
 		if (isNaN(albumId)) {
 			return { error: { code: SubsonicErrorCode.REQUIRED_PARAM_MISSING, message: "Valid 'id' is required" } };
@@ -707,10 +784,7 @@ export const subsonicHandlers: Record<
 		return {
 			data: {
 				albumList2: {
-					album: albums.map((a) => {
-						const isStarred = isItemStarred(user.id, 'album', a.id);
-						return albumToSubsonicAlbum(a, undefined, isStarred);
-					})
+					album: expandAlbumsWithVirtualSingles(albums, user.id)
 				}
 			}
 		};
@@ -726,10 +800,7 @@ export const subsonicHandlers: Record<
 		return {
 			data: {
 				albumList: {
-					album: albums.map((a) => {
-						const isStarred = isItemStarred(user.id, 'album', a.id);
-						return albumToSubsonicAlbum(a, undefined, isStarred);
-					})
+					album: expandAlbumsWithVirtualSingles(albums, user.id)
 				}
 			}
 		};

@@ -596,4 +596,16 @@ export function computeStringSimilarity(strA: string, strB: string): number {
 	return Math.max(0, Math.max(levRatio, tokRatio));
 }
 
+/**
+ * Identifies whether an Album row is an internal per-artist "Singles" container
+ * rather than a standalone studio album.
+ */
+export function isSinglesAlbum(
+	album: { title?: string | null; is_singles_container?: number } | null | undefined
+): boolean {
+	if (!album) return false;
+	if (album.is_singles_container === 1) return true;
+	return (album.title || '').trim().toLowerCase() === 'singles';
+}
+
 
