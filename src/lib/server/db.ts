@@ -376,6 +376,104 @@ if (!columnExists('albums', 'is_singles_container')) {
 }
 db.exec(`UPDATE albums SET is_singles_container = 1 WHERE LOWER(TRIM(title)) = 'singles' AND is_singles_container = 0;`);
 
+/**
+ * Ensures any album whose tracks live in `<musicDir>/<Artist>/Singles/` has its
+ * container artist set to `<Artist>` (and merges duplicate Singles containers for
+ * the same artist into one), so collab/featuring tags never create a second artist.
+ */
+export function healSinglesContainerArtists(): void {
+	try {
+		const musicDirName = path.basename(path.resolve(process.env.MUSIC_DIR || '/music')).trim().toLowerCase();
+		const rows = db
+			.prepare(`
+				SELECT t.album_id, t.file_path, a.title as album_title, a.artist as album_artist, a.is_singles_container
+				FROM tracks t
+				JOIN albums a ON a.id = t.album_id
+				WHERE t.file_path IS NOT NULL AND t.file_path != ''
+			`)
+			.all() as Array<{
+			album_id: number;
+			file_path: string;
+			album_title: string;
+			album_artist: string;
+			is_singles_container: number;
+		}>;
+
+		// Group tracks by album_id and check if all of an album's tracks live in `<Artist>/Singles/`
+		const byAlbum = new Map<
+			number,
+			{ title: string; artist: string; isSingles: boolean; owners: Set<string>; total: number; inSingles: number }
+		>();
+		for (const r of rows) {
+			let entry = byAlbum.get(r.album_id);
+			if (!entry) {
+				entry = {
+					title: r.album_title,
+					artist: r.album_artist,
+					isSingles: r.is_singles_container === 1 || r.album_title.trim().toLowerCase() === 'singles',
+					owners: new Set<string>(),
+					total: 0,
+					inSingles: 0
+				};
+				byAlbum.set(r.album_id, entry);
+			}
+			entry.total++;
+			const normalizedFp = r.file_path.replace(/\\/g, '/');
+			const dir = path.posix.dirname(normalizedFp);
+			const dirBase = path.posix.basename(dir).trim().toLowerCase();
+			if (dirBase === 'singles') {
+				const parentDir = path.posix.dirname(dir);
+				const parentName = path.posix.basename(parentDir).trim();
+				if (
+					parentName &&
+					parentName !== '.' &&
+					parentName !== '/' &&
+					parentName.toLowerCase() !== musicDirName &&
+					parentName.toLowerCase() !== 'music'
+				) {
+					entry.inSingles++;
+					entry.owners.add(parentName);
+				}
+			}
+		}
+
+		const tx = db.transaction(() => {
+			for (const [albumId, info] of byAlbum.entries()) {
+				// Only heal if every track of this album is in the same `<Artist>/Singles/` folder
+				if (info.inSingles === 0 || info.inSingles !== info.total || info.owners.size !== 1) continue;
+				const ownerArtist = Array.from(info.owners)[0];
+				const needsFix =
+					!info.isSingles ||
+					info.title.trim().toLowerCase() !== 'singles' ||
+					info.artist.trim().toLowerCase() !== ownerArtist.toLowerCase();
+				if (!needsFix) continue;
+
+				// Check if a Singles container already exists for `ownerArtist`
+				const existingTarget = db
+					.prepare(
+						`SELECT id FROM albums WHERE (is_singles_container = 1 OR LOWER(TRIM(title)) = 'singles') AND LOWER(TRIM(artist)) = LOWER(?) AND id != ? LIMIT 1`
+					)
+					.get(ownerArtist, albumId) as { id: number } | undefined;
+
+				if (existingTarget) {
+					db.prepare(`UPDATE tracks SET album_id = ? WHERE album_id = ?`).run(existingTarget.id, albumId);
+					db.prepare(`DELETE FROM albums WHERE id = ?`).run(albumId);
+				} else {
+					db.prepare(`UPDATE albums SET title = 'Singles', artist = ?, is_singles_container = 1 WHERE id = ?`).run(
+						ownerArtist,
+						albumId
+					);
+				}
+			}
+		});
+		tx();
+	} catch (err) {
+		console.warn('[DB] healSinglesContainerArtists failed:', err);
+	}
+}
+
+healSinglesContainerArtists();
+
 db.exec(`
 	CREATE TABLE IF NOT EXISTS internet_radio_stations (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -9,7 +9,8 @@ import {
 	getAlbumFixerRules,
 	computeNeedsAttention,
 	mergeScannedTracksIntoVaultAlbum,
-	mergeVaultAlbums
+	mergeVaultAlbums,
+	healSinglesContainerArtists
 } from '$lib/server/db.js';
 import type {
 	ScannedAlbum,
@@ -883,6 +884,7 @@ function getSinglesFolderArtist(folderPath: string, canonicalMusicDir: string): 
 
 export function reconcileScanAlbumsWithVault(albums: ScannedAlbum[]): void {
 	try {
+		healSinglesContainerArtists();
 		const musicDir = getMusicDirectory();
 		let canonicalMusicDir: string;
 		try {
