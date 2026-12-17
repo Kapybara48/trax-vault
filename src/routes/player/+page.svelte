@@ -5792,7 +5792,7 @@
 				>
 					<Shuffle class="w-4 h-4" />
 					{#if player.shuffleEnabled}
-						<span class="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-emerald-400 shadow-[0_0_6px_#10b981]"></span>
+						<span class="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-emerald-400 shadow-[0_0_6px_var(--tv-accent-500)]"></span>
 					{/if}
 				</button>
 
@@ -5843,7 +5843,7 @@
 						<Repeat class="w-4 h-4" />
 					{/if}
 					{#if player.repeatMode !== 'off'}
-						<span class="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-emerald-400 shadow-[0_0_6px_#10b981]"></span>
+						<span class="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-emerald-400 shadow-[0_0_6px_var(--tv-accent-500)]"></span>
 					{/if}
 				</button>
 			</div>

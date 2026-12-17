@@ -773,7 +773,7 @@
 			</div>
 			{#if scannedAt}
 				<span class="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 border border-neutral-800 px-2.5 py-0.5 text-[10px] font-mono text-neutral-300">
-					<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#10b981]"></span>
+					<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_var(--tv-accent-500)]"></span>
 					{formatScannedAt(scannedAt)} ({totalFiles} files)
 				</span>
 			{/if}

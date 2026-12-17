@@ -1247,8 +1247,8 @@
 						step="0.01"
 						value={currentTime}
 						oninput={(e) => seekTo(parseFloat(e.currentTarget.value))}
-						class="w-full h-1 bg-neutral-800 hover:bg-neutral-700 rounded-lg appearance-none cursor-pointer accent-emerald-500 slider-compact"
-						style={`background: linear-gradient(to right, #10b981 ${scrubberPercent}%, #262626 ${scrubberPercent}%);`}
+						class="w-full cursor-pointer focus:outline-none slider-compact"
+						style={`--slider-progress: ${scrubberPercent}%`}
 					/>
 				</div>
 				<span class="font-mono text-xs text-neutral-500 w-16 tabular-nums">
@@ -1338,8 +1338,8 @@
 						step="0.01"
 						value={isMuted ? 0 : volume}
 						oninput={(e) => setVolume(parseFloat(e.currentTarget.value))}
-						class="w-16 sm:w-20 md:w-24 h-1 bg-neutral-800 hover:bg-neutral-700 rounded-lg appearance-none cursor-pointer accent-emerald-500 slider-compact"
-						style={`background: linear-gradient(to right, #10b981 ${volumePercent}%, #262626 ${volumePercent}%);`}
+						class="w-16 sm:w-20 md:w-24 cursor-pointer focus:outline-none slider-compact"
+						style={`--slider-progress: ${volumePercent}%`}
 						title={`Volume: ${isMuted ? 0 : Math.round(volume * 100)}%`}
 					/>
 
