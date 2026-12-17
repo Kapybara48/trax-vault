@@ -14,6 +14,7 @@
 	} from '$lib/types/index.js';
 	import { formatDuration, extractMusicBrainzId } from '$lib/utils.js';
 	import CoverCropModal from '$lib/components/CoverCropModal.svelte';
+	import YouTubeCoverPicker from '$lib/components/YouTubeCoverPicker.svelte';
 	import SinglesTaggerPanel from '$lib/components/SinglesTaggerPanel.svelte';
 	import {
 		Tag,
@@ -3231,12 +3232,15 @@
 
 								<div>
 									<label class="block text-[11px] font-semibold text-neutral-300 mb-1">Cover Image URL (optional)</label>
-									<input
-										type="url"
-										bind:value={manualCoverUrl}
-										placeholder="https://..."
-										class="w-full rounded-xl border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-emerald-500"
-									/>
+									<div class="flex flex-wrap items-center gap-2">
+										<input
+											type="url"
+											bind:value={manualCoverUrl}
+											placeholder="https://..."
+											class="flex-1 min-w-[140px] rounded-xl border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-emerald-500"
+										/>
+										<YouTubeCoverPicker onFetched={(file) => (pendingCoverFile = file)} disabled={isUploadingCover} />
+									</div>
 								</div>
 							</div>
 						</div>

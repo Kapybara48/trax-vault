@@ -134,7 +134,8 @@ function isAllowedApiForPermissions(path: string, method: string, perms: RolePer
 		path.startsWith('/api/library/quick-upload') ||
 		path.startsWith('/api/library/folders') ||
 		path.startsWith('/api/library/track/upload') ||
-		path.startsWith('/api/library/cover/upload')
+		path.startsWith('/api/library/cover/upload') ||
+		path.startsWith('/api/library/cover/youtube')
 	) {
 		return perms.manage_uploads || perms.view_vault || perms.manage_tagger;
 	}

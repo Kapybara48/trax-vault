@@ -35,6 +35,7 @@
 		Download
 	} from '@lucide/svelte';
 	import CoverCropModal from '$lib/components/CoverCropModal.svelte';
+	import YouTubeCoverPicker from '$lib/components/YouTubeCoverPicker.svelte';
 	import YtDlpModal from '$lib/components/YtDlpModal.svelte';
 	import { goto } from '$app/navigation';
 	import CustomToggle from '$lib/components/CustomToggle.svelte';
@@ -708,12 +709,12 @@
 
 				<div>
 					<label class="block text-xs font-semibold text-neutral-300 mb-1">Cover Artwork</label>
-					<div class="flex items-center gap-2">
+					<div class="flex flex-wrap items-center gap-2">
 						<input
 							type="text"
 							bind:value={manualCoverUrl}
 							placeholder="https://... or upload file"
-							class="flex-1 rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+							class="flex-1 min-w-[180px] rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
 						/>
 						<label class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-xs font-semibold text-neutral-200 cursor-pointer transition">
 							{#if isUploadingCover}
@@ -736,6 +737,7 @@
 								class="hidden"
 							/>
 						</label>
+						<YouTubeCoverPicker onFetched={(file) => (pendingCoverFile = file)} disabled={isUploadingCover} />
 					</div>
 					{#if coverUploadError}
 						<p class="text-[11px] text-rose-400 mt-1">{coverUploadError}</p>
