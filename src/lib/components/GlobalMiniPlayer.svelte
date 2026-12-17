@@ -34,10 +34,10 @@
 				class="relative w-10 h-10 sm:w-11 sm:h-11 rounded-xl overflow-hidden bg-neutral-950 border border-neutral-800/80 flex items-center justify-center shrink-0 group shadow-md"
 				title="Open in Studio Player"
 			>
-				{#if player.currentAlbum?.cover_url}
+				{#if player.currentCoverUrl}
 					<img
-						src={player.currentAlbum.cover_url}
-						alt={player.currentAlbum.title}
+						src={player.currentCoverUrl}
+						alt={player.currentAlbum?.title || player.currentTrack?.title || 'Cover'}
 						class="w-full h-full object-cover group-hover:scale-105 transition duration-300"
 					/>
 				{:else}

@@ -11,7 +11,8 @@ import {
 import {
 	writeTagsToAudioFile,
 	sanitizeFilename,
-	renameAudioAndCompanionFiles
+	renameAudioAndCompanionFiles,
+	saveUploadedCoverImage
 } from '$lib/server/tagger.js';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
@@ -33,6 +34,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		artist: string;
 		year?: number | null;
 		trackNumber?: number;
+		coverUrl?: string | null;
 	}> = Array.isArray(body?.items) ? body.items : [];
 
 	if (items.length === 0) {
@@ -119,13 +121,45 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			}
 		}
 
+		// Resolve per-track cover art (cache remote Cover Art Archive / HTTP URLs locally)
+		let resolvedCoverUrl: string | undefined = undefined;
+		if (typeof item.coverUrl === 'string' && item.coverUrl.trim()) {
+			const rawCover = item.coverUrl.trim();
+			if (rawCover.startsWith('/api/')) {
+				resolvedCoverUrl = rawCover;
+			} else if (/^https?:\/\//i.test(rawCover)) {
+				try {
+					const ctrl = new AbortController();
+					const timer = setTimeout(() => ctrl.abort(), 8000);
+					try {
+						const coverRes = await fetch(rawCover, { signal: ctrl.signal });
+						if (coverRes.ok) {
+							const buf = Buffer.from(await coverRes.arrayBuffer());
+							if (buf.byteLength > 1000) {
+								const saved = await saveUploadedCoverImage(buf, {
+									filename: `single-${item.trackId || i}.jpg`,
+									mimeType: coverRes.headers.get('content-type') || 'image/jpeg'
+								});
+								if (saved.success && saved.coverUrl) {
+									resolvedCoverUrl = saved.coverUrl;
+								}
+							}
+						}
+					} finally {
+						clearTimeout(timer);
+					}
+				} catch {}
+			}
+		}
+
 		if (item.trackId) {
 			try {
 				updateTrack(item.trackId, {
 					title: nextTitle,
 					artist: nextArtist && nextArtist.toLowerCase() !== albumArtist.toLowerCase() ? nextArtist : null,
 					track_number: nextTrackNum,
-					...(finalPath ? { file_path: finalPath } : {})
+					...(finalPath ? { file_path: finalPath } : {}),
+					...(resolvedCoverUrl !== undefined ? { cover_url: resolvedCoverUrl } : {})
 				});
 				db.prepare(`UPDATE tracks SET manually_checked = 1 WHERE id = ?`).run(item.trackId);
 			} catch (err: any) {

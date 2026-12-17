@@ -1896,8 +1896,8 @@
 					<div class="flex flex-col items-center justify-between flex-1 w-full max-w-sm mx-auto min-h-0 py-0.5">
 						<!-- Album Cover (Scales dynamically to fit screen without scrolling) -->
 						<div class="relative w-full aspect-square max-h-[26vh] max-w-[190px] xs:max-w-[220px] rounded-2xl overflow-hidden bg-neutral-950 shadow-xl shadow-emerald-950/40 border border-neutral-800/80 group shrink">
-							{#if player.currentAlbum?.cover_url}
-								<img src={player.currentAlbum.cover_url} alt="Cover" class="w-full h-full object-cover" />
+							{#if player.currentCoverUrl}
+								<img src={player.currentCoverUrl} alt="Cover" class="w-full h-full object-cover" />
 							{:else}
 								<div class="w-full h-full flex items-center justify-center bg-neutral-900 text-neutral-600">
 									<Disc3 class="w-16 h-16 animate-spin-slow" />
@@ -5385,8 +5385,8 @@
 		>
 			{#if player.currentTrack}
 				<div class="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-neutral-950 overflow-hidden shrink-0 border border-neutral-800 shadow-md relative group-hover:border-emerald-500/50 transition">
-					{#if player.currentAlbum?.cover_url}
-						<img src={player.currentAlbum.cover_url} alt="Cover" class="w-full h-full object-cover" />
+					{#if player.currentCoverUrl}
+						<img src={player.currentCoverUrl} alt="Cover" class="w-full h-full object-cover" />
 					{:else}
 						<div class="w-full h-full flex items-center justify-center bg-neutral-900 text-neutral-500">
 							<Disc3 class="w-5 h-5 sm:w-6 sm:h-6 animate-spin-slow" />
@@ -5706,8 +5706,8 @@
 		>
 			<div class="flex items-center gap-2.5 min-w-0 flex-1">
 				<div class="w-10 h-10 rounded-lg bg-neutral-950 overflow-hidden shrink-0 border border-neutral-800 shadow-sm relative">
-					{#if player.currentAlbum?.cover_url}
-						<img src={player.currentAlbum.cover_url} alt="Cover" class="w-full h-full object-cover" />
+					{#if player.currentCoverUrl}
+						<img src={player.currentCoverUrl} alt="Cover" class="w-full h-full object-cover" />
 					{:else}
 						<div class="w-full h-full flex items-center justify-center bg-neutral-900 text-neutral-500">
 							<Disc3 class="w-5 h-5 {player.isPlaying ? 'animate-spin-slow' : ''}" />

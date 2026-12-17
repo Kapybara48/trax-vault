@@ -333,7 +333,9 @@
 	let isUnvaulting = $state<string | null>(null);
 
 	const selectedAlbumsToImport = $derived(
-		scannedAlbums.filter((a) => !a.already_in_vault && a.tracks.some((t) => t.selected))
+		scannedAlbums.filter(
+			(a) => (!a.already_in_vault || (a.new_tracks_count || 0) > 0) && a.tracks.some((t) => t.selected)
+		)
 	);
 
 	const totalSelectedTracksCount = $derived(
@@ -475,6 +477,13 @@
 			if (res.ok) {
 				const data = await res.json();
 				album.already_in_vault = true;
+				album.new_tracks_count = 0;
+				for (const t of album.tracks) {
+					if (t.selected) {
+						t.in_vault = true;
+						t.selected = false;
+					}
+				}
 				importedAlbumIds[album.album_key] = data.albumId;
 				await invalidateAll();
 			} else {
@@ -961,7 +970,7 @@
 							<!-- Checkbox for entire album -->
 							<CustomCheckbox
 								checked={isAlbumSelected}
-								disabled={album.already_in_vault}
+								disabled={album.already_in_vault && !(album.new_tracks_count && album.new_tracks_count > 0)}
 								title="Select all tracks in this album"
 								onchange={() => toggleAlbumSelected(album)}
 							/>
@@ -1103,7 +1112,20 @@
 
 							{#if album.already_in_vault}
 								{@const vaultId = album.existing_album_id || importedAlbumIds[album.album_key]}
+								{@const hasNewTracks = (album.new_tracks_count || 0) > 0}
 								<div class="flex items-center gap-1.5">
+									{#if hasNewTracks}
+										<button
+											type="button"
+											onclick={() => importSingleAlbum(album)}
+											disabled={isImporting || selectedCount === 0}
+											class="flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3.5 py-2 text-xs font-bold text-white shadow-md shadow-emerald-600/30 transition cursor-pointer disabled:opacity-50"
+											title="Add the new songs found on disk into this existing Vault album"
+										>
+											<Check class="h-3.5 w-3.5" />
+											<span>{isImporting ? 'Adding...' : `Add ${selectedCount || album.new_tracks_count} New`}</span>
+										</button>
+									{/if}
 									{#if vaultId}
 										<a
 											href="/album/{vaultId}"

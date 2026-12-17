@@ -189,6 +189,14 @@
 				{track.track_number}
 			</span>
 
+			{#if track.cover_url}
+				<img
+					src={track.cover_url}
+					alt={track.title}
+					class="h-7 w-7 rounded-md object-cover border border-neutral-800 shrink-0"
+				/>
+			{/if}
+
 			<!-- Flag / Report Error Button (Discrete / Hidden unless hovered or has issue) -->
 			<div class="relative shrink-0">
 				<button

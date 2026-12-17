@@ -64,9 +64,10 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			t.needs_attention,
 			t.manually_checked,
 			t.is_missing,
+			t.cover_url,
 			a.title as album_title,
 			a.artist as album_artist,
-			a.cover_url as album_cover_url,
+			COALESCE(t.cover_url, a.cover_url) as album_cover_url,
 			a.release_year as album_year
 		FROM tracks t
 		JOIN albums a ON a.id = t.album_id
@@ -111,9 +112,10 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			t.needs_attention,
 			t.manually_checked,
 			t.is_missing,
+			t.cover_url,
 			a.title as album_title,
 			a.artist as album_artist,
-			a.cover_url as album_cover_url,
+			COALESCE(t.cover_url, a.cover_url) as album_cover_url,
 			a.release_year as album_year
 		FROM playlist_tracks pt
 		JOIN tracks t ON pt.track_id = t.id

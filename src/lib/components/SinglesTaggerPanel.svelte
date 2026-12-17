@@ -9,10 +9,16 @@
 		Trash2,
 		Save,
 		Music,
-		Check
+		Check,
+		Pencil,
+		Link2,
+		Upload,
+		Disc3
 	} from '@lucide/svelte';
 	import CustomSelect from '$lib/components/CustomSelect.svelte';
 	import CustomToggle from '$lib/components/CustomToggle.svelte';
+	import CoverCropModal from '$lib/components/CoverCropModal.svelte';
+	import YouTubeCoverPicker from '$lib/components/YouTubeCoverPicker.svelte';
 	import { formatDuration } from '$lib/utils.js';
 
 	export interface SinglesPoolItem {
@@ -33,8 +39,19 @@
 		filename?: string;
 		title: string;
 		artist: string;
+		cover_url?: string | null;
+		manually_checked?: number;
 		duration_ms?: number | null;
 		trackNumber: number;
+	}
+
+	interface AssignedTrackMeta {
+		mbid?: string;
+		title: string;
+		artist: string;
+		year: number | null;
+		coverUrl: string | null;
+		isManual?: boolean;
 	}
 
 	interface Props {
@@ -52,6 +69,7 @@
 	let localTracks = $state<LocalSingleTrack[]>([]);
 	let loadingLocal = $state(false);
 	let localLoadError = $state<string | null>(null);
+	let hideAlreadyTagged = $state(false);
 
 	// MusicBrainz Singles Pool
 	let searchArtist = $state('');
@@ -64,9 +82,20 @@
 	let poolHasMore = $state(false);
 	let poolError = $state<string | null>(null);
 
-	// Assignment map: localTrack.key -> selected pool mbid (or '')
-	let assignments = $state<Record<string, string>>({});
+	// Direct MusicBrainz URL / UUID Lookup
+	let mbDirectInput = $state('');
+	let isLookingUpDirect = $state(false);
+	let mbDirectMessage = $state<string | null>(null);
+
+	// Persistent per-track assignments (survives pool searches!)
+	let assignedMeta = $state<Record<string, AssignedTrackMeta>>({});
 	let selectedKeys = $state<Set<string>>(new Set());
+	let editingTrackKey = $state<string | null>(null);
+
+	// Per-track cover cropper & upload state
+	let pendingCoverTargetKey = $state<string | null>(null);
+	let pendingCoverFile = $state<File | null>(null);
+	let uploadingCoverKey = $state<string | null>(null);
 
 	// Apply state
 	let writeToDisk = $state(true);
@@ -83,6 +112,7 @@
 
 		searchArtist = defaultArtist && defaultArtist !== 'Unknown Artist' ? defaultArtist : '';
 		applyStatus = null;
+		editingTrackKey = null;
 		loadLocalTracks(targetMode, targetAlbumId, targetFolderPath);
 	});
 
@@ -94,7 +124,7 @@
 		loadingLocal = true;
 		localLoadError = null;
 		localTracks = [];
-		assignments = {};
+		assignedMeta = {};
 		selectedKeys = new Set();
 
 		try {
@@ -110,25 +140,30 @@
 					filename: t.file_path ? t.file_path.split(/[/\\]/).pop() : t.title,
 					title: t.title || `Track ${idx + 1}`,
 					artist: t.artist || albumArtist || 'Unknown Artist',
+					cover_url: t.cover_url || null,
+					manually_checked: t.manually_checked || 0,
 					duration_ms: t.duration_ms || null,
 					trackNumber: t.track_number || idx + 1
 				}));
 			} else if (targetMode === 'folders' && targetFolderPath) {
-				const res = await fetch(`/api/tagger/folder/match?path=${encodeURIComponent(targetFolderPath)}`);
-				if (!res.ok) throw new Error('Failed to load folder files');
+				const res = await fetch(
+					`/api/tagger/singles/folder-files?folderPath=${encodeURIComponent(targetFolderPath)}`
+				);
+				if (!res.ok) {
+					const errJson = await res.json().catch(() => ({}));
+					throw new Error(errJson.error || 'Failed to load folder files');
+				}
 				const json = await res.json();
-				const files = Array.isArray(json.localFiles)
-					? json.localFiles
-					: Array.isArray(json.tracks)
-						? json.tracks
-						: [];
+				const files = Array.isArray(json.files) ? json.files : [];
 				localTracks = files.map((f: any, idx: number) => ({
 					key: `file-${f.file_path || idx}`,
 					trackId: null,
 					filePath: f.file_path || null,
 					filename: f.filename || (f.file_path ? f.file_path.split(/[/\\]/).pop() : f.title),
 					title: f.title || f.filename || `Track ${idx + 1}`,
-					artist: f.artist || albumArtist || 'Unknown Artist',
+					artist: f.artist || json.folder_artist || albumArtist || 'Unknown Artist',
+					cover_url: null,
+					manually_checked: 0,
 					duration_ms: f.duration_ms || null,
 					trackNumber: f.track_number || idx + 1
 				}));
@@ -140,10 +175,33 @@
 		}
 	}
 
+	function mergeIntoPool(incoming: SinglesPoolItem[], replaceUnassigned: boolean) {
+		// Always preserve any pool items currently referenced by existing assignments
+		const assignedMbids = new Set(
+			Object.values(assignedMeta)
+				.map((m) => m.mbid)
+				.filter((x): x is string => Boolean(x))
+		);
+
+		const base = replaceUnassigned
+			? poolItems.filter((p) => assignedMbids.has(p.mbid))
+			: [...poolItems];
+
+		const existingIds = new Set(base.map((p) => p.mbid));
+		for (const item of incoming) {
+			if (!existingIds.has(item.mbid)) {
+				base.push(item);
+				existingIds.add(item.mbid);
+			}
+		}
+		poolItems = base;
+	}
+
 	async function fetchPool(append: boolean) {
 		if (!searchArtist.trim() && !searchSongQuery.trim()) return;
 		isSearchingPool = true;
 		poolError = null;
+		mbDirectMessage = null;
 		const nextOffset = append ? poolOffset : 0;
 
 		try {
@@ -162,19 +220,7 @@
 			}
 
 			const incoming: SinglesPoolItem[] = Array.isArray(json.recordings) ? json.recordings : [];
-			if (append) {
-				const existingIds = new Set(poolItems.map((p) => p.mbid));
-				const merged = [...poolItems];
-				for (const item of incoming) {
-					if (!existingIds.has(item.mbid)) {
-						merged.push(item);
-						existingIds.add(item.mbid);
-					}
-				}
-				poolItems = merged;
-			} else {
-				poolItems = incoming;
-			}
+			mergeIntoPool(incoming, !append);
 
 			poolTotalCount = json.totalCount || poolItems.length;
 			poolOffset = nextOffset + 25;
@@ -183,6 +229,30 @@
 			poolError = err?.message || 'Network error searching MusicBrainz';
 		} finally {
 			isSearchingPool = false;
+		}
+	}
+
+	async function lookupByMbUrl() {
+		const trimmed = mbDirectInput.trim();
+		if (!trimmed || isLookingUpDirect) return;
+		isLookingUpDirect = true;
+		poolError = null;
+		mbDirectMessage = null;
+
+		try {
+			const res = await fetch(`/api/tagger/singles/lookup?input=${encodeURIComponent(trimmed)}`);
+			const json = await res.json();
+			if (!res.ok || !Array.isArray(json.recordings) || json.recordings.length === 0) {
+				poolError = json.error || 'MusicBrainz item not found';
+				return;
+			}
+			mergeIntoPool(json.recordings, false);
+			mbDirectInput = '';
+			mbDirectMessage = `Added ${json.recordings.length} track${json.recordings.length === 1 ? '' : 's'} to pool`;
+		} catch (err: any) {
+			poolError = err?.message || 'Network error looking up MusicBrainz URL';
+		} finally {
+			isLookingUpDirect = false;
 		}
 	}
 
@@ -225,10 +295,13 @@
 
 	function autoMatchAllFromPool() {
 		if (poolItems.length === 0 || localTracks.length === 0) return;
-		const nextAssignments: Record<string, string> = { ...assignments };
+		const nextAssigned: Record<string, AssignedTrackMeta> = { ...assignedMeta };
 		const nextSelected = new Set(selectedKeys);
 
 		for (const local of localTracks) {
+			// Skip tracks that are already assigned or already tagged (preserve user work & existing tags!)
+			if (nextAssigned[local.key] || local.manually_checked === 1) continue;
+
 			let bestItem: SinglesPoolItem | null = null;
 			let bestScore = 0;
 			for (const cand of poolItems) {
@@ -239,21 +312,110 @@
 				}
 			}
 			if (bestItem && bestScore >= 0.55) {
-				nextAssignments[local.key] = bestItem.mbid;
+				nextAssigned[local.key] = {
+					mbid: bestItem.mbid,
+					title: bestItem.title,
+					artist: bestItem.artist,
+					year: bestItem.year,
+					coverUrl: bestItem.cover_url,
+					isManual: false
+				};
 				nextSelected.add(local.key);
 			}
 		}
 
-		assignments = nextAssignments;
+		assignedMeta = nextAssigned;
 		selectedKeys = nextSelected;
 	}
 
-	function setTrackAssignment(trackKey: string, mbid: string) {
-		assignments = { ...assignments, [trackKey]: mbid };
-		const next = new Set(selectedKeys);
-		if (mbid) next.add(trackKey);
-		else next.delete(trackKey);
-		selectedKeys = next;
+	function assignFromPool(track: LocalSingleTrack, mbid: string) {
+		const nextAssigned = { ...assignedMeta };
+		const nextSelected = new Set(selectedKeys);
+
+		if (!mbid) {
+			delete nextAssigned[track.key];
+			nextSelected.delete(track.key);
+		} else {
+			const item = poolItems.find((p) => p.mbid === mbid);
+			if (item) {
+				nextAssigned[track.key] = {
+					mbid: item.mbid,
+					title: item.title,
+					artist: item.artist,
+					year: item.year,
+					coverUrl: item.cover_url,
+					isManual: false
+				};
+				nextSelected.add(track.key);
+			}
+		}
+
+		assignedMeta = nextAssigned;
+		selectedKeys = nextSelected;
+	}
+
+	function ensureManualDraft(track: LocalSingleTrack): AssignedTrackMeta {
+		if (!assignedMeta[track.key]) {
+			assignedMeta = {
+				...assignedMeta,
+				[track.key]: {
+					title: track.title,
+					artist: track.artist || albumArtist || 'Unknown Artist',
+					year: null,
+					coverUrl: track.cover_url || null,
+					isManual: true
+				}
+			};
+			const nextSel = new Set(selectedKeys);
+			nextSel.add(track.key);
+			selectedKeys = nextSel;
+		}
+		return assignedMeta[track.key];
+	}
+
+	function updateManualField(track: LocalSingleTrack, patch: Partial<AssignedTrackMeta>) {
+		const current = ensureManualDraft(track);
+		assignedMeta = {
+			...assignedMeta,
+			[track.key]: {
+				...current,
+				...patch,
+				isManual: true
+			}
+		};
+		const nextSel = new Set(selectedKeys);
+		nextSel.add(track.key);
+		selectedKeys = nextSel;
+	}
+
+	function toggleManualEditor(track: LocalSingleTrack) {
+		if (editingTrackKey === track.key) {
+			editingTrackKey = null;
+		} else {
+			ensureManualDraft(track);
+			editingTrackKey = track.key;
+		}
+	}
+
+	async function uploadCroppedTrackCover(trackKey: string, file: File) {
+		uploadingCoverKey = trackKey;
+		try {
+			const formData = new FormData();
+			formData.append('file', file);
+			const res = await fetch('/api/library/cover/upload', {
+				method: 'POST',
+				body: formData
+			});
+			const json = await res.json();
+			if (res.ok && json.coverUrl) {
+				const tr = localTracks.find((t) => t.key === trackKey);
+				if (tr) {
+					updateManualField(tr, { coverUrl: json.coverUrl });
+				}
+			}
+		} finally {
+			uploadingCoverKey = null;
+		}
 	}
 
 	function toggleTrackSelected(trackKey: string) {
@@ -265,7 +427,7 @@
 
 	const poolOptions = $derived.by(() => {
 		const opts: Array<{ value: string; label: string }> = [
-			{ value: '', label: '— Unassigned (skip) —' }
+			{ value: '', label: '— Unassigned (keep untouched) —' }
 		];
 		for (const p of poolItems) {
 			const yr = p.year ? ` (${p.year})` : '';
@@ -278,26 +440,29 @@
 		return opts;
 	});
 
+	const visibleTracks = $derived(
+		hideAlreadyTagged ? localTracks.filter((t) => t.manually_checked !== 1) : localTracks
+	);
+
 	const assignedReadyCount = $derived(
-		localTracks.filter((t) => selectedKeys.has(t.key) && Boolean(assignments[t.key])).length
+		localTracks.filter((t) => selectedKeys.has(t.key) && Boolean(assignedMeta[t.key]?.title?.trim())).length
 	);
 
 	async function applyAssignedTags() {
 		const toApply = localTracks
-			.filter((t) => selectedKeys.has(t.key) && Boolean(assignments[t.key]))
-			.map((t, idx) => {
-				const matched = poolItems.find((p) => p.mbid === assignments[t.key]);
-				if (!matched) return null;
+			.filter((t) => selectedKeys.has(t.key) && Boolean(assignedMeta[t.key]?.title?.trim()))
+			.map((t) => {
+				const meta = assignedMeta[t.key];
 				return {
 					trackId: t.trackId ?? null,
 					filePath: t.filePath ?? null,
-					title: matched.title,
-					artist: matched.artist,
-					year: matched.year,
-					trackNumber: t.trackNumber || idx + 1
+					title: meta.title.trim(),
+					artist: (meta.artist || albumArtist || 'Unknown Artist').trim(),
+					year: meta.year,
+					trackNumber: t.trackNumber,
+					coverUrl: meta.coverUrl || null
 				};
-			})
-			.filter((x): x is NonNullable<typeof x> => x !== null);
+			});
 
 		if (toApply.length === 0 || isApplying) return;
 
@@ -325,8 +490,9 @@
 			const errNote = json.errors?.length ? ` (${json.errors.length} warnings)` : '';
 			applyStatus = {
 				type: 'success',
-				text: `Tagged ${json.updatedCount} single${json.updatedCount === 1 ? '' : 's'} with Album="Singles"${errNote}!`
+				text: `Tagged ${json.updatedCount} single${json.updatedCount === 1 ? '' : 's'} (untouched tracks preserved)${errNote}!`
 			};
+			editingTrackKey = null;
 			await loadLocalTracks(mode, albumId, folderPath);
 			if (onApplied) await onApplied();
 		} catch (err: any) {
@@ -338,7 +504,7 @@
 </script>
 
 <div class="flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
-	<!-- Top: MusicBrainz Singles Pool Loader -->
+	<!-- Top: MusicBrainz Singles Pool Loader + Direct URL Lookup -->
 	<div class="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-3.5 shrink-0 space-y-2.5">
 		<div class="flex flex-wrap items-center justify-between gap-2">
 			<div class="flex items-center gap-2">
@@ -346,12 +512,12 @@
 				<span class="text-xs font-bold text-white">MusicBrainz Singles Metadata Pool</span>
 				{#if poolItems.length > 0}
 					<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-700/50">
-						{poolItems.length} loaded{#if poolTotalCount > poolItems.length} of {poolTotalCount}{/if}
+						{poolItems.length} in pool{#if poolTotalCount > poolItems.length} / {poolTotalCount}{/if}
 					</span>
 				{/if}
 			</div>
 
-			<div class="flex items-center gap-2">
+			<div class="flex items-center gap-3">
 				<CustomToggle
 					checked={singlesOnlyFilter}
 					onchange={(v) => (singlesOnlyFilter = v)}
@@ -361,70 +527,103 @@
 					<button
 						type="button"
 						onclick={() => {
-							poolItems = [];
+							mergeIntoPool([], true);
 							poolOffset = 0;
 							poolHasMore = false;
-							poolTotalCount = 0;
+							poolTotalCount = poolItems.length;
 						}}
 						class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-[11px] font-semibold text-neutral-400 hover:text-white transition cursor-pointer"
-						title="Clear loaded singles pool"
+						title="Clear unassigned items from pool (keeps assigned songs)"
 					>
 						<Trash2 class="w-3 h-3" />
-						<span>Clear Pool</span>
+						<span>Clear Unassigned</span>
 					</button>
 				{/if}
 			</div>
 		</div>
 
+		<!-- Search Row -->
 		<div class="flex flex-wrap items-center gap-2">
 			<input
 				type="text"
 				bind:value={searchArtist}
 				onkeydown={(e) => e.key === 'Enter' && fetchPool(false)}
 				placeholder="Artist name (e.g. Daft Punk)"
-				class="flex-1 min-w-[160px] rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:border-emerald-500 focus:outline-none"
+				class="flex-1 min-w-[150px] rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:border-emerald-500 focus:outline-none"
 			/>
 			<input
 				type="text"
 				bind:value={searchSongQuery}
 				onkeydown={(e) => e.key === 'Enter' && fetchPool(true)}
-				placeholder="Optional song title filter..."
-				class="flex-1 min-w-[160px] rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:border-emerald-500 focus:outline-none"
+				placeholder="Optional song title..."
+				class="flex-1 min-w-[150px] rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:border-emerald-500 focus:outline-none"
 			/>
 			<button
 				type="button"
 				onclick={() => fetchPool(false)}
 				disabled={isSearchingPool || (!searchArtist.trim() && !searchSongQuery.trim())}
-				class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-white transition cursor-pointer disabled:opacity-50"
+				class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-bold text-white transition cursor-pointer disabled:opacity-50"
 			>
 				{#if isSearchingPool}
 					<Loader2 class="w-3.5 h-3.5 animate-spin" />
 					<span>Loading...</span>
 				{:else}
 					<Search class="w-3.5 h-3.5" />
-					<span>Load Singles</span>
+					<span>Search Pool</span>
 				{/if}
 			</button>
+			<button
+				type="button"
+				onclick={() => fetchPool(true)}
+				disabled={isSearchingPool || (!searchArtist.trim() && !searchSongQuery.trim())}
+				class="inline-flex items-center gap-1 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition cursor-pointer disabled:opacity-50"
+				title="Append search results into your current pool without removing existing items"
+			>
+				<Plus class="w-3.5 h-3.5 text-emerald-400" />
+				<span>{poolHasMore ? 'Load More (+25)' : 'Add to Pool'}</span>
+			</button>
 			{#if poolItems.length > 0}
-				<button
-					type="button"
-					onclick={() => fetchPool(true)}
-					disabled={isSearchingPool}
-					class="inline-flex items-center gap-1 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition cursor-pointer disabled:opacity-50"
-					title="Append more singles from MusicBrainz into your current pool"
-				>
-					<Plus class="w-3.5 h-3.5 text-emerald-400" />
-					<span>{poolHasMore ? 'Load More (+25)' : 'Add Search to Pool'}</span>
-				</button>
 				<button
 					type="button"
 					onclick={autoMatchAllFromPool}
 					disabled={localTracks.length === 0}
 					class="inline-flex items-center gap-1.5 rounded-xl bg-amber-600/90 hover:bg-amber-500 px-3 py-1.5 text-xs font-bold text-neutral-950 transition cursor-pointer disabled:opacity-50"
+					title="Auto-match unassigned & untagged songs from the loaded pool"
 				>
 					<Sparkles class="w-3.5 h-3.5" />
-					<span>Auto-Match All</span>
+					<span>Auto-Match</span>
 				</button>
+			{/if}
+		</div>
+
+		<!-- Direct MusicBrainz URL / MBID Row -->
+		<div class="flex flex-wrap items-center gap-2 pt-0.5">
+			<div class="relative flex-1 min-w-[220px]">
+				<Link2 class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-neutral-500" />
+				<input
+					type="text"
+					bind:value={mbDirectInput}
+					onkeydown={(e) => e.key === 'Enter' && lookupByMbUrl()}
+					placeholder="Paste MusicBrainz Recording or Release URL / UUID to add directly to pool..."
+					class="w-full rounded-xl border border-neutral-800 bg-neutral-950/90 pl-8 pr-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:border-emerald-500 focus:outline-none"
+				/>
+			</div>
+			<button
+				type="button"
+				onclick={lookupByMbUrl}
+				disabled={!mbDirectInput.trim() || isLookingUpDirect}
+				class="inline-flex items-center gap-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition cursor-pointer disabled:opacity-50"
+			>
+				{#if isLookingUpDirect}
+					<Loader2 class="w-3.5 h-3.5 animate-spin" />
+					<span>Fetching...</span>
+				{:else}
+					<Plus class="w-3.5 h-3.5" />
+					<span>Add MB URL</span>
+				{/if}
+			</button>
+			{#if mbDirectMessage}
+				<span class="text-[11px] font-semibold text-emerald-400">{mbDirectMessage}</span>
 			{/if}
 		</div>
 
@@ -436,19 +635,28 @@
 		{/if}
 	</div>
 
-	<!-- Middle: Side-by-Side Whole Singles Album Track Assignment -->
+	<!-- Middle: Side-by-Side Whole Singles Album Track Assignment + Per-Track Manual Edit & Cover -->
 	<div class="flex-1 min-h-0 rounded-2xl border border-neutral-800 bg-neutral-900/50 flex flex-col overflow-hidden">
-		<div class="px-4 py-2.5 border-b border-neutral-800 bg-neutral-950/60 flex items-center justify-between gap-2 shrink-0">
+		<div class="px-4 py-2.5 border-b border-neutral-800 bg-neutral-950/60 flex flex-wrap items-center justify-between gap-2 shrink-0">
 			<div class="flex items-center gap-2 min-w-0">
 				<Music class="w-4 h-4 text-emerald-400 shrink-0" />
 				<span class="text-xs font-bold text-white truncate">
 					{albumTitle || 'Singles'} — {albumArtist || 'Unknown Artist'}
 				</span>
-				<span class="text-[11px] text-neutral-400 shrink-0">({localTracks.length} songs)</span>
+				<span class="text-[11px] text-neutral-400 shrink-0">({visibleTracks.length}/{localTracks.length} songs)</span>
 			</div>
-			<span class="text-[11px] font-semibold text-emerald-400 shrink-0">
-				{assignedReadyCount} / {localTracks.length} assigned
-			</span>
+			<div class="flex items-center gap-3 shrink-0">
+				{#if mode === 'albums'}
+					<CustomToggle
+						checked={hideAlreadyTagged}
+						onchange={(v) => (hideAlreadyTagged = v)}
+						label="Hide already tagged"
+					/>
+				{/if}
+				<span class="text-[11px] font-semibold text-emerald-400">
+					{assignedReadyCount} ready to apply
+				</span>
+			</div>
 		</div>
 
 		<div class="flex-1 overflow-y-auto divide-y divide-neutral-800/60">
@@ -459,55 +667,170 @@
 				</div>
 			{:else if localLoadError}
 				<div class="p-6 text-center text-xs text-rose-400">{localLoadError}</div>
-			{:else if localTracks.length === 0}
+			{:else if visibleTracks.length === 0}
 				<div class="p-8 text-center text-xs text-neutral-500">
-					Select an album or folder from the library sidebar to assign singles metadata.
+					{localTracks.length > 0
+						? 'All tracks are already tagged! Turn off "Hide already tagged" to view them.'
+						: 'Select an album or folder from the library sidebar to assign singles metadata.'}
 				</div>
 			{:else}
-				{#each localTracks as track (track.key)}
-					{@const assignedMbid = assignments[track.key] || ''}
-					{@const matchedItem = assignedMbid ? poolItems.find((p) => p.mbid === assignedMbid) : null}
-					{@const isChecked = selectedKeys.has(track.key) && Boolean(matchedItem)}
-					<div class="px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center gap-2.5 transition {isChecked ? 'bg-emerald-950/20' : 'hover:bg-neutral-900/60'}">
-						<!-- Left: Checkbox + Local Track -->
-						<div class="flex items-center gap-2.5 min-w-0 lg:w-5/12">
-							<button
-								type="button"
-								disabled={!matchedItem}
-								onclick={() => toggleTrackSelected(track.key)}
-								class="w-4 h-4 rounded border flex items-center justify-center shrink-0 transition cursor-pointer disabled:opacity-30 {isChecked
-									? 'bg-emerald-500 border-emerald-400 text-neutral-950'
-									: 'bg-neutral-950 border-neutral-600 text-transparent'}"
-							>
-								<Check class="w-3 h-3 stroke-[3]" />
-							</button>
-							<span class="w-5 text-right font-mono text-[11px] text-neutral-500 shrink-0">{track.trackNumber}</span>
-							<div class="min-w-0 flex-1">
-								<div class="text-xs font-semibold text-neutral-100 truncate" title={track.filename || track.title}>
-									{track.title}
+				{#each visibleTracks as track (track.key)}
+					{@const meta = assignedMeta[track.key] || null}
+					{@const isChecked = selectedKeys.has(track.key) && Boolean(meta?.title?.trim())}
+					{@const previewCover = meta?.coverUrl || track.cover_url || null}
+					{@const isEditing = editingTrackKey === track.key}
+					<div class="px-3.5 py-2.5 transition {isChecked ? 'bg-emerald-950/20' : 'hover:bg-neutral-900/60'}">
+						<div class="flex flex-col lg:flex-row lg:items-center gap-2.5">
+							<!-- Left: Checkbox + Per-Track Cover + Local Track Info -->
+							<div class="flex items-center gap-2.5 min-w-0 lg:w-5/12">
+								<button
+									type="button"
+									disabled={!meta}
+									onclick={() => toggleTrackSelected(track.key)}
+									class="w-4 h-4 rounded border flex items-center justify-center shrink-0 transition cursor-pointer disabled:opacity-30 {isChecked
+										? 'bg-emerald-500 border-emerald-400 text-neutral-950'
+										: 'bg-neutral-950 border-neutral-600 text-transparent'}"
+								>
+									<Check class="w-3 h-3 stroke-[3]" />
+								</button>
+
+								<div class="h-9 w-9 rounded-lg overflow-hidden bg-neutral-950 border border-neutral-800 shrink-0 flex items-center justify-center">
+									{#if previewCover}
+										<img src={previewCover} alt={meta?.title || track.title} class="w-full h-full object-cover" />
+									{:else}
+										<Disc3 class="w-4 h-4 text-neutral-600" />
+									{/if}
 								</div>
-								<div class="text-[10px] text-neutral-500 truncate">
-									{track.artist}{#if track.duration_ms} • {formatDuration(track.duration_ms)}{/if}
+
+								<div class="min-w-0 flex-1">
+									<div class="flex items-center gap-1.5">
+										<span class="text-xs font-semibold text-neutral-100 truncate" title={track.filename || track.title}>
+											{meta ? meta.title : track.title}
+										</span>
+										{#if track.manually_checked === 1}
+											<span class="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-emerald-950 text-emerald-400 border border-emerald-700/50 shrink-0">
+												Tagged
+											</span>
+										{/if}
+										{#if meta?.isManual}
+											<span class="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-amber-950 text-amber-300 border border-amber-700/50 shrink-0">
+												Manual
+											</span>
+										{/if}
+									</div>
+									<div class="text-[10px] text-neutral-500 truncate">
+										{meta ? meta.artist : track.artist}{#if meta?.year} • {meta.year}{/if}{#if track.duration_ms} • {formatDuration(track.duration_ms)}{/if}
+									</div>
 								</div>
+							</div>
+
+							<!-- Right: MusicBrainz Pool Selector + Manual Edit Button -->
+							<div class="flex-1 min-w-0 flex items-center gap-2">
+								<div class="flex-1 min-w-0">
+									<CustomSelect
+										value={meta?.mbid || ''}
+										onchange={(val) => assignFromPool(track, String(val))}
+										options={poolOptions}
+										class="w-full"
+									/>
+								</div>
+								<button
+									type="button"
+									onclick={() => toggleManualEditor(track)}
+									class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition cursor-pointer shrink-0 {isEditing
+										? 'bg-emerald-600 border-emerald-500 text-white'
+										: 'bg-neutral-800 hover:bg-neutral-700 border-neutral-700 text-neutral-200'}"
+									title="Edit title, artist, year, or set per-song cover art manually (upload or YouTube)"
+								>
+									<Pencil class="w-3.5 h-3.5" />
+									<span>{isEditing ? 'Done' : 'Edit'}</span>
+								</button>
 							</div>
 						</div>
 
-						<!-- Right: Assigned MusicBrainz Single Selector -->
-						<div class="flex-1 min-w-0 flex items-center gap-2">
-							<div class="flex-1 min-w-0">
-								<CustomSelect
-									value={assignedMbid}
-									onchange={(val) => setTrackAssignment(track.key, String(val))}
-									options={poolOptions}
-									class="w-full"
-								/>
+						<!-- Expandable Per-Song Manual Editor & Cover Picker -->
+						{#if isEditing && meta}
+							<div class="mt-2.5 ml-6 p-3 rounded-xl border border-neutral-800 bg-neutral-950/80 space-y-2.5">
+								<div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+									<div class="sm:col-span-5">
+										<label class="block text-[10px] font-semibold text-neutral-400 mb-0.5">Track Title</label>
+										<input
+											type="text"
+											value={meta.title}
+											oninput={(e) => updateManualField(track, { title: e.currentTarget.value })}
+											class="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
+										/>
+									</div>
+									<div class="sm:col-span-5">
+										<label class="block text-[10px] font-semibold text-neutral-400 mb-0.5">Artist</label>
+										<input
+											type="text"
+											value={meta.artist}
+											oninput={(e) => updateManualField(track, { artist: e.currentTarget.value })}
+											class="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
+										/>
+									</div>
+									<div class="sm:col-span-2">
+										<label class="block text-[10px] font-semibold text-neutral-400 mb-0.5">Year</label>
+										<input
+											type="number"
+											value={meta.year ?? ''}
+											oninput={(e) => {
+												const v = parseInt(e.currentTarget.value, 10);
+												updateManualField(track, { year: isNaN(v) ? null : v });
+											}}
+											placeholder="2024"
+											class="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
+										/>
+									</div>
+								</div>
+
+								<!-- Per-Track Cover Art (URL + Upload + YouTube Crop) -->
+								<div>
+									<label class="block text-[10px] font-semibold text-neutral-400 mb-1">
+										Song Cover Art (independent cover for this single)
+									</label>
+									<div class="flex flex-wrap items-center gap-2">
+										<input
+											type="text"
+											value={meta.coverUrl || ''}
+											oninput={(e) => updateManualField(track, { coverUrl: e.currentTarget.value.trim() || null })}
+											placeholder="https://... or upload / YouTube thumbnail"
+											class="flex-1 min-w-[160px] rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-white placeholder-neutral-500 focus:border-emerald-500 focus:outline-none"
+										/>
+										<label class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-xs font-semibold text-neutral-200 cursor-pointer transition shrink-0">
+											{#if uploadingCoverKey === track.key}
+												<Loader2 class="w-3.5 h-3.5 animate-spin text-emerald-400" />
+												<span>Saving...</span>
+											{:else}
+												<Upload class="w-3.5 h-3.5 text-emerald-400" />
+												<span>Upload</span>
+											{/if}
+											<input
+												type="file"
+												accept="image/jpeg,image/png,image/webp"
+												onchange={(e) => {
+													const f = e.currentTarget.files?.[0];
+													if (f) {
+														pendingCoverTargetKey = track.key;
+														pendingCoverFile = f;
+														e.currentTarget.value = '';
+													}
+												}}
+												class="hidden"
+											/>
+										</label>
+										<YouTubeCoverPicker
+											disabled={uploadingCoverKey === track.key}
+											onFetched={(file) => {
+												pendingCoverTargetKey = track.key;
+												pendingCoverFile = file;
+											}}
+										/>
+									</div>
+								</div>
 							</div>
-							{#if matchedItem?.year}
-								<span class="shrink-0 px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-neutral-800 text-neutral-300 border border-neutral-700">
-									{matchedItem.year}
-								</span>
-							{/if}
-						</div>
+						{/if}
 					</div>
 				{/each}
 			{/if}
@@ -543,9 +866,25 @@
 					<span>Applying Tags...</span>
 				{:else}
 					<Save class="w-3.5 h-3.5" />
-					<span>Apply Selected Tags ({assignedReadyCount})</span>
+					<span>Apply Selected ({assignedReadyCount})</span>
 				{/if}
 			</button>
 		</div>
 	</div>
 </div>
+
+<CoverCropModal
+	file={pendingCoverFile}
+	onCancel={() => {
+		pendingCoverFile = null;
+		pendingCoverTargetKey = null;
+	}}
+	onConfirm={(croppedFile) => {
+		const targetKey = pendingCoverTargetKey;
+		pendingCoverFile = null;
+		pendingCoverTargetKey = null;
+		if (targetKey) {
+			uploadCroppedTrackCover(targetKey, croppedFile);
+		}
+	}}
+/>

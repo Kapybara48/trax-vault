@@ -126,6 +126,7 @@ export interface Track {
 	notes: string | null;
 	file_path?: string | null;
 	lyrics_text?: string | null;
+	cover_url?: string | null;
 	bitrate_kbps?: number | null;
 	sample_rate?: number | null;
 	bits_per_sample?: number | null;
@@ -290,6 +291,7 @@ export interface ScannedTrack {
 	musicbrainz_track_id: string | null;
 	musicbrainz_artist_id: string | null;
 	musicbrainz_releasegroup_id: string | null;
+	in_vault?: boolean;
 	selected: boolean;
 }
 
@@ -306,6 +308,7 @@ export interface ScannedAlbum {
 	has_lrc: boolean;
 	already_in_vault: boolean;
 	existing_album_id?: number | null;
+	new_tracks_count?: number;
 	tracks: ScannedTrack[];
 	selected: boolean;
 }

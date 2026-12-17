@@ -702,3 +702,102 @@ export async function searchMusicBrainzSinglesPool(options: {
 		return { recordings: [], totalCount: 0, hasMore: false };
 	}
 }
+
+/**
+ * Look up a MusicBrainz Recording OR Release directly by URL or UUID and return
+ * MusicBrainzSingleRecording item(s) to append into the Singles Tagger pool.
+ */
+export async function lookupMusicBrainzByUrlOrId(
+	rawInput: string
+): Promise<{ recordings: MusicBrainzSingleRecording[]; error?: string }> {
+	const input = (rawInput || '').trim();
+	const uuidMatch = input.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+	if (!uuidMatch) {
+		return { recordings: [], error: 'Could not find a valid MusicBrainz UUID in that URL or ID.' };
+	}
+	const mbid = uuidMatch[0].toLowerCase();
+	const isExplicitRelease = /\/release\//i.test(input);
+	const isExplicitRecording = /\/recording\//i.test(input);
+
+	async function tryRecording(): Promise<MusicBrainzSingleRecording[]> {
+		const url = `https://musicbrainz.org/ws/2/recording/${mbid}?inc=artists+releases+release-groups&fmt=json`;
+		const res = await rateLimitedFetch(url);
+		if (!res.ok) return [];
+		const rec = await res.json();
+		if (!rec?.id || !rec?.title) return [];
+
+		const recArtist = formatArtistCredit(rec['artist-credit']) || 'Unknown Artist';
+		const durationMs = typeof rec.length === 'number' && rec.length > 0 ? rec.length : null;
+		const releases: any[] = Array.isArray(rec.releases) ? rec.releases : [];
+
+		let bestRelease: any = null;
+		let bestYear: number | null = null;
+		for (const rel of releases) {
+			const dateStr = String(rel?.date || '');
+			const ym = dateStr.match(/^(\d{4})/);
+			const y = ym ? parseInt(ym[1], 10) : null;
+			const isSingleRel = rel?.['release-group']?.['primary-type'] === 'Single';
+			if (!bestRelease) {
+				bestRelease = rel;
+				bestYear = y;
+			} else {
+				const bestIsSingle = bestRelease?.['release-group']?.['primary-type'] === 'Single';
+				if (isSingleRel && !bestIsSingle) {
+					bestRelease = rel;
+					bestYear = y;
+				} else if (isSingleRel === bestIsSingle && y && (!bestYear || y < bestYear)) {
+					bestRelease = rel;
+					bestYear = y;
+				}
+			}
+		}
+
+		const releaseMbid = bestRelease?.id ? String(bestRelease.id) : null;
+		return [
+			{
+				mbid: String(rec.id),
+				title: String(rec.title).trim(),
+				artist: recArtist,
+				year: bestYear,
+				duration_ms: durationMs,
+				release_title: bestRelease?.title ? String(bestRelease.title) : null,
+				release_mbid: releaseMbid,
+				cover_url: releaseMbid ? `https://coverartarchive.org/release/${releaseMbid}/front-500` : null
+			}
+		];
+	}
+
+	async function tryRelease(): Promise<MusicBrainzSingleRecording[]> {
+		const rel = await getMusicBrainzRelease(mbid);
+		if (!rel || !Array.isArray(rel.tracks) || rel.tracks.length === 0) return [];
+		return rel.tracks.map((tr) => ({
+			mbid: (tr as any).id || `${rel.id}-${tr.disc_number}-${tr.track_number}`,
+			title: tr.title,
+			artist: tr.artist || rel.artist || 'Unknown Artist',
+			year: rel.release_year || null,
+			duration_ms: tr.duration_ms || null,
+			release_title: rel.title || null,
+			release_mbid: rel.id,
+			cover_url: rel.cover_url || `https://coverartarchive.org/release/${rel.id}/front-500`
+		}));
+	}
+
+	try {
+		if (isExplicitRelease) {
+			const list = await tryRelease();
+			return list.length > 0 ? { recordings: list } : { recordings: [], error: 'Release not found on MusicBrainz.' };
+		}
+		if (isExplicitRecording) {
+			const list = await tryRecording();
+			return list.length > 0 ? { recordings: list } : { recordings: [], error: 'Recording not found on MusicBrainz.' };
+		}
+		// Ambiguous raw UUID: try recording first, then release
+		const recList = await tryRecording();
+		if (recList.length > 0) return { recordings: recList };
+		const relList = await tryRelease();
+		if (relList.length > 0) return { recordings: relList };
+		return { recordings: [], error: 'No recording or release found on MusicBrainz for that ID.' };
+	} catch (err: any) {
+		return { recordings: [], error: err?.message || 'MusicBrainz lookup failed.' };
+	}
+}

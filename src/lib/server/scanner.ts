@@ -1007,15 +1007,50 @@ export function reconcileScanAlbumsWithVault(albums: ScannedAlbum[]): void {
 
 			alb.already_in_vault = alreadyInVault;
 			alb.existing_album_id = existingAlbumId;
-			if (!alreadyInVault && !alb.tracks.some((t) => t.selected)) {
-				alb.selected = true;
+			if (alreadyInVault && existingAlbumId) {
+				const existingVaultTracks = db
+					.prepare(`SELECT file_path, title FROM tracks WHERE album_id = ?`)
+					.all(existingAlbumId) as Array<{ file_path: string | null; title: string }>;
+				const vaultFullPaths = new Set(
+					existingVaultTracks.map((vt) => (vt.file_path || '').toLowerCase()).filter(Boolean)
+				);
+				const vaultBasenames = new Set(
+					existingVaultTracks
+						.map((vt) => (vt.file_path ? path.basename(vt.file_path).toLowerCase() : ''))
+						.filter(Boolean)
+				);
+				let newCount = 0;
 				for (const t of alb.tracks) {
-					t.selected = true;
+					const fpLower = (t.file_path || '').toLowerCase();
+					const baseLower = t.file_path ? path.basename(t.file_path).toLowerCase() : '';
+					const inVault =
+						(fpLower && vaultFullPaths.has(fpLower)) || (baseLower && vaultBasenames.has(baseLower));
+					t.in_vault = Boolean(inVault);
+					t.selected = !inVault;
+					if (!inVault) newCount++;
+				}
+				alb.new_tracks_count = newCount;
+				alb.selected = newCount > 0;
+			} else {
+				alb.new_tracks_count = alb.tracks.length;
+				for (const t of alb.tracks) {
+					t.in_vault = false;
+				}
+				if (!alreadyInVault && !alb.tracks.some((t) => t.selected)) {
+					alb.selected = true;
+					for (const t of alb.tracks) {
+						t.selected = true;
+					}
 				}
 			}
 		}
 
 		albums.sort((a, b) => {
+			const aNeedsImport = !a.already_in_vault || (a.new_tracks_count || 0) > 0;
+			const bNeedsImport = !b.already_in_vault || (b.new_tracks_count || 0) > 0;
+			if (aNeedsImport !== bNeedsImport) {
+				return aNeedsImport ? -1 : 1;
+			}
 			if (a.already_in_vault !== b.already_in_vault) {
 				return a.already_in_vault ? 1 : -1;
 			}
@@ -1667,17 +1702,28 @@ export async function importScannedAlbum(
 		notes: `Imported from: ${path.basename(t.file_path)}`
 	}));
 
-	if (isSinglesImport) {
-		const existingSingles = db
-			.prepare(
-				`SELECT id FROM albums WHERE LOWER(TRIM(artist)) = LOWER(TRIM(?)) AND LOWER(TRIM(title)) = 'singles' LIMIT 1`
-			)
-			.get(album.artist) as { id: number } | undefined;
+	// If importing new tracks into an already-vaulted album (including Singles), append without duplicating
+	const existingTargetAlbumId =
+		album.existing_album_id ||
+		(isSinglesImport
+			? (
+					db
+						.prepare(
+							`SELECT id FROM albums WHERE LOWER(TRIM(artist)) = LOWER(TRIM(?)) AND LOWER(TRIM(title)) = 'singles' LIMIT 1`
+						)
+						.get(album.artist) as { id: number } | undefined
+				)?.id
+			: undefined);
 
-		if (existingSingles) {
+	if (existingTargetAlbumId) {
+		const existingAlbumExists = db
+			.prepare(`SELECT id FROM albums WHERE id = ?`)
+			.get(existingTargetAlbumId) as { id: number } | undefined;
+
+		if (existingAlbumExists) {
 			const existingTracks = db
 				.prepare(`SELECT file_path, title, track_number FROM tracks WHERE album_id = ?`)
-				.all(existingSingles.id) as Array<{
+				.all(existingTargetAlbumId) as Array<{
 				file_path: string | null;
 				title: string;
 				track_number: number;
@@ -1701,17 +1747,17 @@ export async function importScannedAlbum(
 				if ((fpLower && existingFullPaths.has(fpLower)) || (baseLower && existingPaths.has(baseLower))) {
 					continue;
 				}
-				addTrackToAlbum(existingSingles.id, {
+				addTrackToAlbum(existingTargetAlbumId, {
 					...td,
-					disc_number: 1,
-					track_number: nextTrackNum++
+					disc_number: isSinglesImport ? 1 : td.disc_number,
+					track_number: isSinglesImport ? nextTrackNum++ : td.track_number || nextTrackNum++
 				});
 				if (fpLower) existingFullPaths.add(fpLower);
 				if (baseLower) existingPaths.add(baseLower);
 			}
 
 			invalidateScanCache();
-			return existingSingles.id;
+			return existingTargetAlbumId;
 		}
 	}
 

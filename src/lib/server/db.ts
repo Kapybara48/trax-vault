@@ -367,6 +367,10 @@ if (!columnExists('tracks', 'is_missing')) {
 	db.exec(`ALTER TABLE tracks ADD COLUMN is_missing INTEGER NOT NULL DEFAULT 0;`);
 }
 
+if (!columnExists('tracks', 'cover_url')) {
+	db.exec(`ALTER TABLE tracks ADD COLUMN cover_url TEXT;`);
+}
+
 db.exec(`
 	CREATE TABLE IF NOT EXISTS internet_radio_stations (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1376,6 +1380,7 @@ export function updateTrack(
 		notes: string | null;
 		file_path: string | null;
 		lyrics_text: string | null;
+		cover_url: string | null;
 		needs_attention: number;
 		manually_checked: number;
 		is_missing: number;
@@ -1424,6 +1429,7 @@ export function updateTrack(
 			notes = CASE WHEN ? = 1 THEN ? ELSE notes END,
 			file_path = CASE WHEN ? = 1 THEN ? ELSE file_path END,
 			lyrics_text = CASE WHEN ? = 1 THEN ? ELSE lyrics_text END,
+			cover_url = CASE WHEN ? = 1 THEN ? ELSE cover_url END,
 			updated_at = datetime('now')
 		WHERE id = ?
 	`).run(
@@ -1455,6 +1461,8 @@ export function updateTrack(
 		data.file_path?.trim() ?? null,
 		data.lyrics_text !== undefined ? 1 : 0,
 		data.lyrics_text ?? null,
+		data.cover_url !== undefined ? 1 : 0,
+		data.cover_url ?? null,
 		id
 	);
 

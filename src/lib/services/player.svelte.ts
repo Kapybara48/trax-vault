@@ -1430,6 +1430,10 @@ class GlobalPlayer {
 		}
 	}
 
+	get currentCoverUrl(): string | null {
+		return this.currentTrack?.cover_url || this.currentTrack?.album_cover_url || this.currentAlbum?.cover_url || null;
+	}
+
 	private updateNativePlaybackState() {
 		if (typeof window === 'undefined') return;
 		const native = (window as any).TraxNative;
@@ -1448,8 +1452,9 @@ class GlobalPlayer {
 		const album = this.currentAlbum ? this.currentAlbum.title : '';
 
 		let coverUrl = '';
-		if (this.currentAlbum?.cover_url) {
-			coverUrl = this.currentAlbum.cover_url;
+		const rawCover = this.currentCoverUrl;
+		if (rawCover) {
+			coverUrl = rawCover;
 			if (coverUrl.startsWith('/')) {
 				coverUrl = window.location.origin + coverUrl;
 			}
@@ -1486,7 +1491,7 @@ class GlobalPlayer {
 		const artist =
 			this.currentTrack.artist || (this.currentAlbum ? this.currentAlbum.artist : 'Trax Vault');
 		const albumTitle = this.currentAlbum ? this.currentAlbum.title : 'Trax Vault';
-		const artworkUrl = this.currentAlbum?.cover_url;
+		const artworkUrl = this.currentCoverUrl;
 
 		try {
 			navigator.mediaSession.metadata = new MediaMetadata({
