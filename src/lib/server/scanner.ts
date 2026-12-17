@@ -1576,13 +1576,8 @@ export async function scanLibraryDirectory(
 			});
 		}
 
-		// Sort albums: albums not in vault first, then alphabetically
-		scannedAlbums.sort((a, b) => {
-			if (a.already_in_vault !== b.already_in_vault) {
-				return a.already_in_vault ? 1 : -1;
-			}
-			return a.title.localeCompare(b.title);
-		});
+		// Reconcile against Vault DB (coalesce folders, compute new_tracks_count & per-track in_vault, sort new/updated first)
+		reconcileScanAlbumsWithVault(scannedAlbums);
 
 		const scannedAt = Date.now();
 		const result: ScanResult = {
