@@ -232,9 +232,12 @@
 		}, 2200);
 	}
 
-	async function copySongLink(track: Track) {
+	let showShareMenu = $state(false);
+
+	async function copySongLink(track: Track, atSeconds?: number) {
 		if (typeof window === 'undefined') return;
-		const url = `${window.location.origin}/player?trackId=${track.id}${track.album_id ? `&albumId=${track.album_id}` : ''}`;
+		const sec = typeof atSeconds === 'number' && atSeconds >= 1 ? Math.floor(atSeconds) : 0;
+		const url = `${window.location.origin}/player?trackId=${track.id}${track.album_id ? `&albumId=${track.album_id}` : ''}${sec > 0 ? `&t=${sec}` : ''}`;
 		try {
 			if (navigator.clipboard && window.isSecureContext) {
 				await navigator.clipboard.writeText(url);
@@ -248,7 +251,7 @@
 				document.execCommand('copy');
 				document.body.removeChild(ta);
 			}
-			triggerQueueToast(`Copied link: ${track.title}`);
+			triggerQueueToast(sec > 0 ? `Copied link at ${formatTime(sec)}: ${track.title}` : `Copied link: ${track.title}`);
 		} catch {
 			triggerQueueToast('Could not copy link');
 		}
@@ -1599,20 +1602,32 @@
 			}
 		}
 
-		if (data.initialTrackId && player.currentTrack?.id !== data.initialTrackId) {
-			let foundTrack: Track | undefined;
-			let foundAlbum: (typeof albums)[0] | undefined;
-			for (const alb of albums) {
-				const candidate = alb.tracks.find((t) => t.id === data.initialTrackId);
-				if (candidate) {
-					foundTrack = candidate;
-					foundAlbum = alb;
-					break;
+		if (data.initialTrackId) {
+			if (player.currentTrack?.id === data.initialTrackId) {
+				if (data.initialTimeSeconds && data.initialTimeSeconds > 0) {
+					player.seekTo(data.initialTimeSeconds);
 				}
-			}
-			if (foundTrack && foundAlbum) {
-				selectAlbum(foundAlbum);
-				player.playTrack(foundTrack, foundAlbum, foundAlbum.tracks);
+			} else {
+				let foundTrack: Track | undefined;
+				let foundAlbum: (typeof albums)[0] | undefined;
+				for (const alb of albums) {
+					const candidate = alb.tracks.find((t) => t.id === data.initialTrackId);
+					if (candidate) {
+						foundTrack = candidate;
+						foundAlbum = alb;
+						break;
+					}
+				}
+				if (foundTrack && foundAlbum) {
+					selectAlbum(foundAlbum);
+					player.playTrack(
+						foundTrack,
+						foundAlbum,
+						foundAlbum.tracks,
+						undefined,
+						data.initialTimeSeconds ?? undefined
+					);
+				}
 			}
 		}
 
@@ -5637,14 +5652,49 @@
 		<!-- Right Side Utilities (Share Link, Lyrics Drawer Toggle, Queue, Volume) -->
 		<div class="hidden sm:flex items-center justify-end gap-2 md:gap-3 sm:w-1/4 sm:min-w-[120px] md:min-w-[160px] max-w-[280px]">
 			{#if player.currentTrack}
-				<button
-					type="button"
-					onclick={() => player.currentTrack && copySongLink(player.currentTrack)}
-					class="p-2 rounded-xl transition cursor-pointer border bg-neutral-800/80 text-neutral-400 border-neutral-700/60 hover:text-emerald-300 hover:bg-neutral-700"
-					title="Copy shareable link to this song"
-				>
-					<Share2 class="w-4 h-4" />
-				</button>
+				<div class="relative">
+					<button
+						type="button"
+						onclick={() => (showShareMenu = !showShareMenu)}
+						class="p-2 rounded-xl transition cursor-pointer border {showShareMenu
+							? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-md'
+							: 'bg-neutral-800/80 text-neutral-400 border-neutral-700/60 hover:text-emerald-300 hover:bg-neutral-700'}"
+						title="Share song link (with optional timestamp)"
+					>
+						<Share2 class="w-4 h-4" />
+					</button>
+
+					{#if showShareMenu}
+						<div
+							class="fixed inset-0 z-40"
+							onclick={() => (showShareMenu = false)}
+						></div>
+						<div class="absolute right-0 bottom-full mb-2 z-50 w-52 rounded-xl border border-neutral-700/80 bg-neutral-900/95 p-1.5 shadow-2xl backdrop-blur-xl text-xs space-y-0.5">
+							<button
+								type="button"
+								onclick={() => {
+									if (player.currentTrack) copySongLink(player.currentTrack);
+									showShareMenu = false;
+								}}
+								class="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-neutral-200 hover:text-white text-left transition cursor-pointer"
+							>
+								<Share2 class="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+								<span>Copy Song Link</span>
+							</button>
+							<button
+								type="button"
+								onclick={() => {
+									if (player.currentTrack) copySongLink(player.currentTrack, player.currentTime);
+									showShareMenu = false;
+								}}
+								class="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-neutral-200 hover:text-white text-left transition cursor-pointer"
+							>
+								<Clock class="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+								<span>Copy Link at {formatTime(player.currentTime)}</span>
+							</button>
+						</div>
+					{/if}
+				</div>
 			{/if}
 
 			<!-- Lyrics Drawer Toggle -->
@@ -6552,6 +6602,20 @@
 					<Share2 class="w-3.5 h-3.5 text-emerald-400" />
 					<span>Copy Song Link</span>
 				</button>
+
+				{#if player.currentTrack?.id === ctx.track.id && player.currentTime >= 1}
+					<button
+						type="button"
+						onclick={() => {
+							copySongLink(ctx.track, player.currentTime);
+							trackContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<Clock class="w-3.5 h-3.5 text-emerald-400" />
+						<span>Copy Link at {formatTime(player.currentTime)}</span>
+					</button>
+				{/if}
 
 				{#if ctx.track.album_id}
 					<div class="border-t border-neutral-800 my-1"></div>

@@ -1512,7 +1512,7 @@ class GlobalPlayer {
 		this.updateNativePlaybackState();
 	}
 
-	playTrack(track: Track, album?: PlayerAlbum, queue?: Track[], explicitIndex?: number) {
+	playTrack(track: Track, album?: PlayerAlbum, queue?: Track[], explicitIndex?: number, startTimeSec?: number) {
 		// Flush previous track's listening stats before switching
 		if (this.statsTrackId && this.statsTrackId !== track.id) {
 			this.tickListeningStats();
@@ -1555,10 +1555,11 @@ class GlobalPlayer {
 		if (this.historyTrackIds.length > 50) this.historyTrackIds.shift();
 		this.historyTrackIds.push(track.id);
 
-		this.currentTime = 0;
+		const initialStart = typeof startTimeSec === 'number' && startTimeSec > 0 ? startTimeSec : 0;
+		this.currentTime = initialStart;
 		this.duration =
 			track.duration_ms && track.duration_ms > 0 ? track.duration_ms / 1000 : this.duration;
-		this.remoteRefPositionSec = 0;
+		this.remoteRefPositionSec = initialStart;
 		this.remoteRefServerMs = this.getEstimatedServerNowMs();
 
 		// If no device in the room is currently set to output audio, enable local audio on this device
@@ -1571,6 +1572,19 @@ class GlobalPlayer {
 			this.loadedAudioTrackId = track.id;
 			this.loadAudioSourceForTrack(track).then((src) => {
 				if (!this.audioEl) return;
+				if (initialStart > 0) {
+					const el = this.audioEl;
+					const applyInitialSeek = () => {
+						try {
+							const target = el.duration && Number.isFinite(el.duration)
+								? Math.min(initialStart, Math.max(0, el.duration - 0.5))
+								: initialStart;
+							el.currentTime = target;
+							this.currentTime = target;
+						} catch {}
+					};
+					el.addEventListener('loadedmetadata', applyInitialSeek, { once: true });
+				}
 				this.audioEl.src = src;
 				this.audioEl
 					.play()

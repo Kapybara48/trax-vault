@@ -30,9 +30,33 @@ export interface PlayerArtist {
 	tracks: Track[];
 }
 
+function parseTimestampSeconds(raw: string | null): number | null {
+	if (!raw) return null;
+	const s = raw.trim().toLowerCase();
+	if (!s) return null;
+	if (/^\d+$/.test(s)) {
+		const n = parseInt(s, 10);
+		return n > 0 ? n : null;
+	}
+	// Support mm:ss or hh:mm:ss
+	if (/^\d+:\d{1,2}(:\d{1,2})?$/.test(s)) {
+		const parts = s.split(':').map((p) => parseInt(p, 10));
+		if (parts.length === 2) return parts[0] * 60 + parts[1];
+		if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+	}
+	// Support 1h2m3s style
+	const match = s.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/);
+	if (match && (match[1] || match[2] || match[3])) {
+		const total = (parseInt(match[1] || '0', 10) * 3600) + (parseInt(match[2] || '0', 10) * 60) + parseInt(match[3] || '0', 10);
+		return total > 0 ? total : null;
+	}
+	return null;
+}
+
 export const load: PageServerLoad = async ({ url, locals }) => {
 	const initialAlbumId = url.searchParams.get('albumId') ? parseInt(url.searchParams.get('albumId')!, 10) : null;
 	const initialTrackId = url.searchParams.get('trackId') ? parseInt(url.searchParams.get('trackId')!, 10) : null;
+	const initialTimeSeconds = parseTimestampSeconds(url.searchParams.get('t'));
 	const initialPlaylistId = url.searchParams.get('playlistId') ? parseInt(url.searchParams.get('playlistId')!, 10) : null;
 	const initialArtist = url.searchParams.get('artist') || null;
 	const initialView = url.searchParams.get('view') === 'playlists' || initialPlaylistId
@@ -214,6 +238,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		artists,
 		initialAlbumId,
 		initialTrackId,
+		initialTimeSeconds,
 		initialPlaylistId,
 		initialArtist,
 		initialView
