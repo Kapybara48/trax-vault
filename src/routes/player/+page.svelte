@@ -635,8 +635,6 @@
 	});
 
 	// Filtered library singles grouped by artist
-	let collapsedSingleArtists = $state<Record<string, boolean>>({});
-
 	let groupedFilteredSingles = $derived.by(() => {
 		const map = new Map<string, { artist: string; tracks: Track[] }>();
 		for (const single of filteredSingles) {
@@ -652,12 +650,24 @@
 		return Array.from(map.values()).sort((a, b) => a.artist.localeCompare(b.artist));
 	});
 
-	function togglePlayerSingleArtistGroup(artist: string) {
-		const key = artist.toLowerCase();
-		collapsedSingleArtists = {
-			...collapsedSingleArtists,
-			[key]: !collapsedSingleArtists[key]
-		};
+	function buildSinglesAlbumForArtist(artist: string, tracks: Track[]): PlayerAlbum {
+		const first = tracks[0];
+		return {
+			id: first?.album_id ?? -1,
+			title: `${artist} — Singles`,
+			artist,
+			cover_url: `/api/artists/${encodeURIComponent(artist)}/avatar`,
+			release_year: null,
+			genre: null,
+			is_singles_container: 1,
+			track_count: tracks.length,
+			checked_count: tracks.filter((t) => t.manually_checked === 1).length,
+			tracks
+		} as PlayerAlbum;
+	}
+
+	function selectArtistSingles(artist: string, tracks: Track[]) {
+		selectAlbum(buildSinglesAlbumForArtist(artist, tracks));
 	}
 
 	function playSingleTrack(track: Track, listContext?: Track[], startTimeSec?: number) {
@@ -3489,84 +3499,68 @@
 						</div>
 					{/each}
 				{:else if libraryTab === 'singles'}
-					<div class="space-y-2">
-						{#each groupedFilteredSingles as group (group.artist.toLowerCase())}
-							{@const isCollapsed = !!collapsedSingleArtists[group.artist.toLowerCase()]}
-							<div class="rounded-xl border border-neutral-800/60 bg-neutral-900/30 overflow-hidden">
-								<div class="flex items-center gap-1.5 px-2 py-1.5 bg-neutral-900/60 group/grp">
-									<button
-										type="button"
-										onclick={() => togglePlayerSingleArtistGroup(group.artist)}
-										class="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
-									>
-										{#if isCollapsed}
-											<ChevronRight class="w-3.5 h-3.5 text-neutral-500 shrink-0" />
-										{:else}
-											<ChevronDown class="w-3.5 h-3.5 text-neutral-400 shrink-0" />
-										{/if}
-										<div class="w-6 h-6 rounded-full bg-neutral-800 overflow-hidden shrink-0 border border-neutral-700/70 flex items-center justify-center">
-											<img
-												src="/api/artists/{encodeURIComponent(group.artist)}/avatar"
-												alt={group.artist}
-												class="w-full h-full object-cover"
-												onerror={(e) => {
-													(e.currentTarget as HTMLImageElement).style.display = 'none';
-												}}
-											/>
-											<User class="w-3 h-3 text-neutral-500" />
+					{#each groupedFilteredSingles as group (group.artist.toLowerCase())}
+						{@const isSelected = selectedType === 'album' && selectedAlbum?.is_singles_container === 1 && selectedAlbum.artist.toLowerCase() === group.artist.toLowerCase()}
+						{@const isPlayingThisGroup = player.isPlaying && player.currentTrack && group.tracks.some((t) => t.id === player.currentTrack?.id)}
+						<div
+							role="button"
+							tabindex="0"
+							onclick={() => selectArtistSingles(group.artist, group.tracks)}
+							onkeydown={(e) => {
+								if (e.key === 'Enter' || e.key === ' ') selectArtistSingles(group.artist, group.tracks);
+							}}
+							class="w-full text-left flex items-center gap-2.5 p-2 rounded-xl transition cursor-pointer group {isSelected
+								? 'bg-emerald-950/60 border border-emerald-500/40 shadow-sm'
+								: 'hover:bg-neutral-800/60 border border-transparent'}"
+						>
+							<div class="w-10 h-10 rounded-full bg-neutral-900 overflow-hidden shrink-0 border border-neutral-800 relative flex items-center justify-center">
+								<img
+									src="/api/artists/{encodeURIComponent(group.artist)}/avatar"
+									alt={group.artist}
+									class="w-full h-full object-cover"
+									onerror={(e) => {
+										(e.currentTarget as HTMLImageElement).style.display = 'none';
+									}}
+								/>
+								<User class="w-4 h-4 text-neutral-500" />
+								{#if isPlayingThisGroup}
+									<div class="absolute inset-0 bg-black/50 flex items-center justify-center">
+										<div class="flex items-end gap-0.5 h-3">
+											<span class="w-0.5 bg-emerald-400 animate-pulse h-full"></span>
+											<span class="w-0.5 bg-emerald-400 animate-pulse h-1.5"></span>
+											<span class="w-0.5 bg-emerald-400 animate-pulse h-full"></span>
 										</div>
-										<span class="text-xs font-bold text-neutral-200 truncate">{group.artist}</span>
-										<span class="text-[10px] text-neutral-500 font-mono shrink-0">({group.tracks.length})</span>
-									</button>
-									<button
-										type="button"
-										onclick={(e) => {
-											e.stopPropagation();
-											if (group.tracks.length > 0) playSingleTrack(group.tracks[0], group.tracks);
-										}}
-										class="p-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 text-emerald-400 hover:text-neutral-950 transition opacity-0 group-hover/grp:opacity-100 cursor-pointer shrink-0"
-										title="Play all {group.artist} singles"
-									>
-										<Play class="w-3 h-3 fill-current" />
-									</button>
-								</div>
-
-								{#if !isCollapsed}
-									<div class="p-1 space-y-0.5 border-t border-neutral-800/50">
-										{#each group.tracks as single (single.id)}
-											{@const isActiveSingle = player.currentTrack?.id === single.id}
-											{@const singleCover = single.cover_url || single.album_cover_url}
-											<div
-												role="button"
-												tabindex="0"
-												onclick={() => playSingleTrack(single, group.tracks)}
-												oncontextmenu={(e) => openTrackContextMenu(e, single)}
-												onkeydown={(e) => {
-													if (e.key === 'Enter' || e.key === ' ') playSingleTrack(single, group.tracks);
-												}}
-												class="w-full text-left flex items-center gap-2 p-1.5 rounded-lg transition cursor-pointer group/row {isActiveSingle
-													? 'bg-emerald-950/60 border border-emerald-500/40'
-													: 'hover:bg-neutral-800/60 border border-transparent'}"
-											>
-												<div class="w-8 h-8 rounded-md bg-neutral-950 overflow-hidden shrink-0 border border-neutral-800 relative flex items-center justify-center">
-													{#if singleCover}
-														<img src={singleCover} alt={single.title} class="w-full h-full object-cover" />
-													{:else}
-														<Disc3 class="w-3.5 h-3.5 text-neutral-600" />
-													{/if}
-												</div>
-												<div class="min-w-0 flex-1">
-													<div class="text-xs font-medium truncate {isActiveSingle ? 'text-emerald-300' : 'text-neutral-100 group-hover/row:text-white'}">
-														{single.title}
-													</div>
-												</div>
-											</div>
-										{/each}
 									</div>
 								{/if}
 							</div>
-						{/each}
-					</div>
+
+							<div class="min-w-0 flex-1">
+								<div class="text-xs font-semibold truncate {isSelected ? 'text-emerald-300' : 'text-neutral-100 group-hover:text-white'}">
+									{group.artist}
+								</div>
+								<div class="text-[10px] text-neutral-400 truncate mt-0.5">
+									{group.tracks.length} {group.tracks.length === 1 ? 'single' : 'singles'}
+								</div>
+							</div>
+
+							<button
+								type="button"
+								onclick={(e) => {
+									e.stopPropagation();
+									const singlesAlb = buildSinglesAlbumForArtist(group.artist, group.tracks);
+									selectAlbum(singlesAlb);
+									const playable = group.tracks.filter((t) => t.is_missing !== 1);
+									if (playable.length > 0) {
+										player.playTrack(playable[0], singlesAlb, playable);
+									}
+								}}
+								class="w-7 h-7 rounded-full bg-emerald-500 hover:bg-emerald-400 text-neutral-950 flex items-center justify-center opacity-0 group-hover:opacity-100 transition shadow-md cursor-pointer shrink-0"
+								title="Play {group.artist} singles"
+							>
+								<Play class="w-3.5 h-3.5 fill-current ml-0.5" />
+							</button>
+						</div>
+					{/each}
 					{#if groupedFilteredSingles.length === 0}
 						<div class="p-6 text-center text-xs text-neutral-500">
 							No singles found
@@ -4009,7 +4003,7 @@
 						<div class="flex-1 min-w-0 text-left space-y-1">
 							<div class="flex flex-wrap items-center justify-start gap-1 sm:gap-1.5">
 								<span class="text-[9px] sm:text-[10px] font-bold uppercase tracking-widest text-emerald-400 bg-emerald-950/60 px-1.5 sm:px-2 py-0.5 rounded-full border border-emerald-800/50">
-									Album
+									{selectedAlbum.is_singles_container === 1 ? 'Singles' : 'Album'}
 								</span>
 
 								{#if selectedAlbum.tracks.some(t => t.format === 'FLAC')}
@@ -4272,8 +4266,20 @@
 
 									<!-- Track Title & Artist -->
 									<td class="py-2 pr-3 min-w-0">
-										<div class="font-semibold truncate flex items-center gap-1.5 {isMissing ? 'text-rose-200' : isCurrent ? 'text-emerald-300' : 'text-neutral-100'}">
-											<span>{track.title}</span>
+										<div class="flex items-center gap-2.5 min-w-0">
+											{#if selectedAlbum.is_singles_container === 1}
+												{@const rowCover = track.cover_url || track.album_cover_url}
+												<div class="w-9 h-9 rounded-lg bg-neutral-950 border border-neutral-800 overflow-hidden shrink-0 flex items-center justify-center">
+													{#if rowCover}
+														<img src={rowCover} alt={track.title} class="w-full h-full object-cover" />
+													{:else}
+														<Disc3 class="w-4 h-4 text-neutral-600" />
+													{/if}
+												</div>
+											{/if}
+											<div class="min-w-0 flex-1">
+												<div class="font-semibold truncate flex items-center gap-1.5 {isMissing ? 'text-rose-200' : isCurrent ? 'text-emerald-300' : 'text-neutral-100'}">
+													<span>{track.title}</span>
 											{#if offlineStorage.isDownloaded(track.id)}
 												<span title="Downloaded for offline playback">
 													<CircleCheck class="w-3 h-3 text-emerald-400 shrink-0 inline" />
@@ -4296,6 +4302,8 @@
 											>
 												{track.artist || selectedAlbum!.artist}
 											</button>
+										</div>
+											</div>
 										</div>
 									</td>
 
