@@ -864,6 +864,23 @@ function mergeTracksLists(targetTracks: ScannedTrack[], sourceTracks: ScannedTra
 	return merged;
 }
 
+/**
+ * Detects if a folder is an artist's dedicated `Singles` folder (e.g. `<musicDir>/<Artist>/Singles`)
+ * and returns the artist name from the parent folder so collab/featuring tags on one track
+ * never hijack the Singles container's owner artist.
+ */
+function getSinglesFolderArtist(folderPath: string, canonicalMusicDir: string): string | null {
+	if (!folderPath) return null;
+	const resolved = path.resolve(folderPath);
+	if (path.basename(resolved).trim().toLowerCase() !== 'singles') return null;
+	const parentDir = path.dirname(resolved);
+	if (parentDir === canonicalMusicDir || !isPathWithin(parentDir, canonicalMusicDir)) {
+		return null;
+	}
+	const parentName = path.basename(parentDir).trim();
+	return parentName || null;
+}
+
 export function reconcileScanAlbumsWithVault(albums: ScannedAlbum[]): void {
 	try {
 		const musicDir = getMusicDirectory();
@@ -901,7 +918,11 @@ export function reconcileScanAlbumsWithVault(albums: ScannedAlbum[]): void {
 					existing.existing_album_id = existing.existing_album_id || alb.existing_album_id;
 
 					// Prefer verified metadata (already in vault, has MusicBrainz ID, or more complete title)
-					if (
+					const singlesOwner = getSinglesFolderArtist(existing.folder_path, canonicalMusicDir);
+					if (singlesOwner) {
+						existing.title = 'Singles';
+						existing.artist = singlesOwner;
+					} else if (
 						(!existing.already_in_vault && alb.already_in_vault) ||
 						(!existing.musicbrainz_id && alb.musicbrainz_id) ||
 						(alb.title && alb.title.length > existing.title.length)
@@ -1001,13 +1022,35 @@ export function reconcileScanAlbumsWithVault(albums: ScannedAlbum[]): void {
 			}
 
 			// If matched to an existing vault album, align title & artist so scanner and vault remain consistent
+			const singlesFolderOwner = getSinglesFolderArtist(alb.folder_path, canonicalMusicDir);
 			if (alreadyInVault && existingAlbumId && vaultAlbumById.has(existingAlbumId)) {
 				const va = vaultAlbumById.get(existingAlbumId)!;
+				if (
+					singlesFolderOwner &&
+					va.title.trim().toLowerCase() === 'singles' &&
+					va.artist.trim().toLowerCase() !== singlesFolderOwner.toLowerCase()
+				) {
+					const targetKey = `singles:::${singlesFolderOwner.toLowerCase()}`;
+					const conflictingId = vaultTitleArtistMap.get(targetKey);
+					if (!conflictingId || conflictingId === existingAlbumId) {
+						try {
+							db.prepare('UPDATE albums SET artist = ?, is_singles_container = 1 WHERE id = ?').run(
+								singlesFolderOwner,
+								existingAlbumId
+							);
+							va.artist = singlesFolderOwner;
+							vaultTitleArtistMap.set(targetKey, existingAlbumId);
+						} catch {}
+					}
+				}
 				alb.title = va.title;
 				alb.artist = va.artist;
 				if (va.musicbrainz_id && !alb.musicbrainz_id) {
 					alb.musicbrainz_id = va.musicbrainz_id;
 				}
+			} else if (singlesFolderOwner) {
+				alb.title = 'Singles';
+				alb.artist = singlesFolderOwner;
 			}
 
 			alb.already_in_vault = alreadyInVault;
@@ -1288,9 +1331,14 @@ export async function refreshAlbumInScanCache(
 				});
 
 				const first = tracks[0];
-				const albumTitle = hint?.title || first.album || path.basename(canonical);
+				const singlesFolderOwner = getSinglesFolderArtist(canonical, canonicalMusicDir);
+				const albumTitle = hint?.title || (singlesFolderOwner ? 'Singles' : (first.album || path.basename(canonical)));
 				const albumArtist =
-					hint?.artist || tracks.find((t) => t.album_artist)?.album_artist || first.artist || 'Unknown Artist';
+					hint?.artist ||
+					singlesFolderOwner ||
+					tracks.find((t) => t.album_artist)?.album_artist ||
+					first.artist ||
+					'Unknown Artist';
 				const albumYear = hint?.year ?? tracks.find((t) => t.year)?.year ?? null;
 				const mbId = hint?.musicbrainzId || tracks.find((t) => t.musicbrainz_album_id)?.musicbrainz_album_id || null;
 				let coverUrl = hint?.coverUrl || findLocalCoverArt(canonical, dirFilesCache);
@@ -1478,11 +1526,15 @@ export async function scanLibraryDirectory(
 			const albumFolder = isDiscSubfolder ? path.dirname(trackFolder) : trackFolder;
 
 			// Group by albumFolder + normalized album title (never split the same folder by MBID!)
+			// For dedicated `<Artist>/Singles` folders, always group all tracks in the folder together.
+			const isDedicatedSinglesDir = path.basename(albumFolder).trim().toLowerCase() === 'singles';
 			const normAlbum =
 				tr.album && tr.album !== 'Unknown Album'
 					? normalizeAlbumGroupKey(tr.album)
 					: normalizeAlbumGroupKey(path.basename(albumFolder));
-			const key = normAlbum ? `${albumFolder}::${normAlbum}` : `dir:${albumFolder}`;
+			const key = isDedicatedSinglesDir
+				? `dir:${albumFolder}`
+				: (normAlbum ? `${albumFolder}::${normAlbum}` : `dir:${albumFolder}`);
 
 			if (!albumGroups[key]) {
 				albumGroups[key] = { tracks: [], folder: albumFolder };
@@ -1531,8 +1583,13 @@ export async function scanLibraryDirectory(
 			});
 
 			const first = group.tracks[0];
-			const albumTitle = first.album || path.basename(group.folder);
-			const albumArtist = group.tracks.find((t) => t.album_artist)?.album_artist || first.artist || 'Unknown Artist';
+			const singlesFolderOwner = getSinglesFolderArtist(group.folder, canonicalMusicDir);
+			const albumTitle = singlesFolderOwner ? 'Singles' : (first.album || path.basename(group.folder));
+			const albumArtist =
+				singlesFolderOwner ||
+				group.tracks.find((t) => t.album_artist)?.album_artist ||
+				first.artist ||
+				'Unknown Artist';
 			const albumYear = group.tracks.find((t) => t.year)?.year || null;
 
 			// Cover Art: Local cover file or Cover Art Archive via MBID
