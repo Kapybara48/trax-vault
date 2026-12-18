@@ -131,14 +131,17 @@
 	let showQualityMenu = $state(false);
 	let activeDownloadTrackId = $state<number | null>(null);
 
-	// Persist view state in localStorage across page refreshes
+	// Persist view state in localStorage across page refreshes & tab switches
+	let hasRestoredViewState = false;
+
 	function persistPlayerViewState() {
-		if (typeof localStorage === 'undefined') return;
+		if (!hasRestoredViewState || typeof localStorage === 'undefined') return;
 		try {
 			const viewState = {
 				libraryTab,
 				selectedType,
 				selectedAlbumId: selectedAlbum?.id ?? null,
+				selectedSinglesArtist: selectedAlbum?.is_singles_container === 1 ? selectedAlbum.artist : null,
 				selectedPlaylistId: selectedPlaylist?.id ?? null,
 				selectedArtistName: selectedArtist?.name ?? null,
 				showLyricsDrawer,
@@ -155,6 +158,8 @@
 			libraryTab,
 			selectedType,
 			selectedAlbum?.id,
+			selectedAlbum?.is_singles_container,
+			selectedAlbum?.artist,
 			selectedPlaylist?.id,
 			selectedArtist?.name,
 			showLyricsDrawer,
@@ -1580,11 +1585,18 @@
 
 	onMount(() => {
 		// Restore saved view state if no explicit URL parameters override it
+		let restoredFromSavedView = false;
 		try {
 			const savedViewStr = localStorage.getItem('traxvault_player_view_state');
-			if (savedViewStr && !data.initialArtist && !data.initialPlaylistId && !data.initialAlbumId) {
+			if (savedViewStr && !data.initialArtist && !data.initialPlaylistId && !data.initialAlbumId && !data.initialTrackId) {
 				const savedView = JSON.parse(savedViewStr);
-				if (savedView.libraryTab === 'albums' || savedView.libraryTab === 'artists' || savedView.libraryTab === 'playlists') {
+				if (
+					savedView.libraryTab === 'albums' ||
+					savedView.libraryTab === 'singles' ||
+					savedView.libraryTab === 'artists' ||
+					savedView.libraryTab === 'songs' ||
+					savedView.libraryTab === 'playlists'
+				) {
 					libraryTab = savedView.libraryTab;
 				}
 				if (savedView.showLyricsDrawer === true) {
@@ -1601,16 +1613,28 @@
 					const foundArt = artists.find((a) => a.name.toLowerCase() === savedView.selectedArtistName.toLowerCase().trim());
 					if (foundArt) {
 						selectArtist(foundArt);
+						restoredFromSavedView = true;
 					}
 				} else if (savedView.selectedType === 'playlist' && savedView.selectedPlaylistId) {
 					const foundPl = playlists.find((p) => p.id === savedView.selectedPlaylistId);
 					if (foundPl) {
 						selectPlaylist(foundPl);
+						restoredFromSavedView = true;
+					}
+				} else if (savedView.selectedSinglesArtist) {
+					const targetArtist = String(savedView.selectedSinglesArtist).toLowerCase().trim();
+					const artistSingles = singles.filter(
+						(s) => (s.album_artist || s.artist || 'Unknown Artist').trim().toLowerCase() === targetArtist
+					);
+					if (artistSingles.length > 0) {
+						selectArtistSingles(savedView.selectedSinglesArtist, artistSingles);
+						restoredFromSavedView = true;
 					}
 				} else if (savedView.selectedAlbumId) {
 					const foundAlb = albums.find((a) => a.id === savedView.selectedAlbumId);
 					if (foundAlb) {
 						selectAlbum(foundAlb);
+						restoredFromSavedView = true;
 					}
 				}
 			}
@@ -1635,7 +1659,7 @@
 				selectAlbum(foundAlb);
 				libraryTab = 'albums';
 			}
-		} else if (player.currentAlbum) {
+		} else if (!restoredFromSavedView && player.currentAlbum) {
 			const activeAlbum = player.currentAlbum;
 			if (activeAlbum.id < 0) {
 				const plId = -activeAlbum.id;
@@ -1667,6 +1691,10 @@
 				selectPlaylist(playlists[0]);
 			}
 		}
+
+		// Enable view-state persistence now that initial restoration is complete
+		hasRestoredViewState = true;
+		persistPlayerViewState();
 
 		if (data.initialTrackId) {
 			if (player.currentTrack?.id === data.initialTrackId) {
