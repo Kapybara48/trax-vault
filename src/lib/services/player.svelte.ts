@@ -244,7 +244,36 @@ class GlobalPlayer {
 	private remoteRefPositionSec = 0;
 	private remoteRefServerMs = 0;
 	private isApplyingRemoteState = false;
+	private isLoadingAudioSrc = false;
+	private audioLoadSeq = 0;
 	private loadedAudioTrackId: number | null = null;
+	private endedAdvanceFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+	private audioRetryTimer: ReturnType<typeof setTimeout> | null = null;
+	private audioRetryCount = 0;
+	private audioRetrySeq = -1;
+
+	private clearEndedAdvanceFallback() {
+		if (this.endedAdvanceFallbackTimer) {
+			clearTimeout(this.endedAdvanceFallbackTimer);
+			this.endedAdvanceFallbackTimer = null;
+		}
+	}
+
+	private clearAudioRetry() {
+		if (this.audioRetryTimer) {
+			clearTimeout(this.audioRetryTimer);
+			this.audioRetryTimer = null;
+		}
+	}
+
+	private isRoomAdvanceLeader(): boolean {
+		if (!this.activeRoom || this.activeRoom.type !== 'shared' || this.standaloneMode) return true;
+		const syncedAudio = this.connectedDevices.filter((d) => !d.isStandalone && d.isAudioOutput);
+		if (syncedAudio.length <= 1) return true;
+		const hostAudio = syncedAudio.find((d) => d.userId === this.activeRoom!.hostUserId);
+		if (hostAudio) return hostAudio.deviceId === this.deviceId;
+		return syncedAudio[0].deviceId === this.deviceId;
+	}
 
 	init(el: HTMLAudioElement) {
 		if (this.audioEl === el) return;
@@ -459,9 +488,19 @@ class GlobalPlayer {
 		};
 
 		el.onpause = () => {
-			// When in Companion mode (localAudioEnabled === false) or applying remote state,
-			// pausing the local <audio> element must NOT overwrite the room's isPlaying state.
-			if (!this.localAudioEnabled || this.isApplyingRemoteState || this.audioUnlockRequired) {
+			// When in Companion mode (localAudioEnabled === false), applying remote state,
+			// or swapping audio src during track transition, pausing the local <audio> element
+			// must NOT overwrite the room's isPlaying state.
+			if (
+				!this.localAudioEnabled ||
+				this.isApplyingRemoteState ||
+				this.isLoadingAudioSrc ||
+				this.audioUnlockRequired
+			) {
+				return;
+			}
+			// Ignore the implicit pause fired right when a track reaches its natural end
+			if (el.ended) {
 				return;
 			}
 			this.tickListeningStats();
@@ -472,17 +511,68 @@ class GlobalPlayer {
 		};
 
 		el.onerror = () => {
-			if (!this.localAudioEnabled) return;
+			if (!this.localAudioEnabled || this.isLoadingAudioSrc) return;
+			const activeTrack = this.currentTrack;
+			const currentSeq = this.audioLoadSeq;
+			// Attempt up to 2 automatic stream recoveries for transient network drops
+			if (this.isPlaying && activeTrack && this.loadedAudioTrackId === activeTrack.id) {
+				if (this.audioRetrySeq !== currentSeq) {
+					this.audioRetrySeq = currentSeq;
+					this.audioRetryCount = 0;
+				}
+				if (this.audioRetryCount < 2) {
+					this.audioRetryCount += 1;
+					this.clearAudioRetry();
+					const retryDelayMs = this.audioRetryCount === 1 ? 1000 : 2500;
+					this.audioRetryTimer = setTimeout(() => {
+						if (
+							this.audioLoadSeq !== currentSeq ||
+							!this.isPlaying ||
+							!this.localAudioEnabled ||
+							this.currentTrack?.id !== activeTrack.id
+						) {
+							return;
+						}
+						const resumePos =
+							this.activeRoom?.type === 'shared'
+								? this.computeExpectedRemotePositionSec()
+								: this.currentTime;
+						this.loadedAudioTrackId = null;
+						this.syncLocalAudioElement(activeTrack, resumePos, true, true);
+					}, retryDelayMs);
+					return;
+				}
+			}
 			this.isPlaying = false;
 			this.updatePlaybackState('none');
 		};
 
 		el.onended = () => {
-			if (!this.localAudioEnabled) return;
+			if (!this.localAudioEnabled || this.isLoadingAudioSrc || this.isApplyingRemoteState) return;
+			const endedTrackId = this.currentTrack?.id ?? null;
+			if (!endedTrackId || this.loadedAudioTrackId !== endedTrackId) return;
+
 			this.tickListeningStats();
 			this.flushListeningStats(true, false);
-			this.isPlaying = false;
-			this.updatePlaybackState('paused');
+
+			// In a shared Listen Together room with multiple listeners, let the room leader
+			// advance immediately so host & guest don't double-skip or fight over shuffle picks.
+			// Guests wait briefly and only take over if the leader doesn't advance.
+			if (!this.isRoomAdvanceLeader()) {
+				this.clearEndedAdvanceFallback();
+				this.endedAdvanceFallbackTimer = setTimeout(() => {
+					this.endedAdvanceFallbackTimer = null;
+					if (
+						this.currentTrack?.id === endedTrackId &&
+						this.localAudioEnabled &&
+						this.audioEl?.ended
+					) {
+						this.handleTrackEnded();
+					}
+				}, 1800);
+				return;
+			}
+
 			this.handleTrackEnded();
 		};
 
@@ -853,15 +943,87 @@ class GlobalPlayer {
 			!this.isAudioSrcCurrent(track.id);
 
 		if (needsSrcLoad) {
+			const seq = ++this.audioLoadSeq;
 			this.loadedAudioTrackId = track.id;
+			this.clearAudioRetry();
+
+			// Pause any previous track immediately while swapping src so it cannot fire a stale onended
+			this.isLoadingAudioSrc = true;
+			try {
+				if (!this.audioEl.paused) {
+					this.audioEl.pause();
+				}
+			} catch {}
+			this.isLoadingAudioSrc = false;
+
 			this.loadAudioSourceForTrack(track).then((src) => {
-				if (!this.audioEl) return;
-				this.audioEl.src = src;
-				this.audioEl.currentTime = Math.max(0, targetPositionSec);
-				if (shouldPlay) {
-					this.audioEl.play().catch(() => {});
+				if (
+					!this.audioEl ||
+					seq !== this.audioLoadSeq ||
+					!this.localAudioEnabled ||
+					this.currentTrack?.id !== track.id
+				) {
+					return;
+				}
+				const el = this.audioEl;
+				const liveTargetPos =
+					this.isPlaying && this.remoteRefServerMs > 0
+						? this.computeExpectedRemotePositionSec()
+						: Math.max(0, targetPositionSec);
+
+				this.isLoadingAudioSrc = true;
+				try {
+					el.src = src;
+					if (liveTargetPos > 0.25) {
+						const applySeek = () => {
+							if (seq !== this.audioLoadSeq || this.currentTrack?.id !== track.id) return;
+							try {
+								const freshPos =
+									this.isPlaying && this.remoteRefServerMs > 0
+										? this.computeExpectedRemotePositionSec()
+										: liveTargetPos;
+								const clamped =
+									el.duration && Number.isFinite(el.duration)
+										? Math.min(freshPos, Math.max(0, el.duration - 0.5))
+										: freshPos;
+								el.currentTime = Math.max(0, clamped);
+							} catch {}
+						};
+						if (el.readyState >= 1) {
+							applySeek();
+						} else {
+							el.addEventListener('loadedmetadata', applySeek, { once: true });
+						}
+					}
+				} finally {
+					this.isLoadingAudioSrc = false;
+				}
+
+				if (this.isPlaying) {
+					el.play()
+						.then(() => {
+							if (seq !== this.audioLoadSeq) return;
+							this.audioUnlockRequired = false;
+							this.isPlaying = true;
+						})
+						.catch((err: any) => {
+							if (seq !== this.audioLoadSeq) return;
+							if (err?.name === 'AbortError') return;
+							if (err?.name === 'NotAllowedError') {
+								this.audioUnlockRequired = true;
+								this.isPlaying = true;
+							} else {
+								// Transient load error: retry once when audio buffers enough to play
+								const retryOnCanPlay = () => {
+									if (seq !== this.audioLoadSeq || !this.isPlaying || !this.localAudioEnabled) return;
+									el.play().catch(() => {});
+								};
+								el.addEventListener('canplay', retryOnCanPlay, { once: true });
+							}
+						});
 				}
 			});
+			return;
 		} else {
 			const drift = Math.abs(this.audioEl.currentTime - targetPositionSec);
 			if (forceSeek || drift > 0.35) {
@@ -879,7 +1041,8 @@ class GlobalPlayer {
 						this.audioUnlockRequired = false;
 						this.isPlaying = true;
 					})
-					.catch(() => {
+					.catch((err: any) => {
+						if (err?.name === 'AbortError') return;
 						// Browser blocked unprompted autoplay; keep isPlaying=true for companion lyrics
 						// and prompt user for 1-click audio unlock
 						this.audioUnlockRequired = true;
@@ -909,6 +1072,8 @@ class GlobalPlayer {
 
 			const trackChanged = (this.currentTrack?.id ?? null) !== (state.currentTrack?.id ?? null);
 			if (trackChanged) {
+				this.clearEndedAdvanceFallback();
+				this.clearAudioRetry();
 				this.currentTrack = state.currentTrack;
 			}
 
@@ -1568,38 +1733,74 @@ class GlobalPlayer {
 			this.localAudioEnabled = true;
 		}
 
+		this.clearEndedAdvanceFallback();
+		this.clearAudioRetry();
+
+		// Mark playing BEFORE broadcasting so room peers immediately receive isPlaying: true
+		// (especially critical when playTrack is triggered from onended -> nextTrack!)
+		this.isPlaying = true;
+		this.audioUnlockRequired = false;
+
 		if (this.audioEl && this.localAudioEnabled) {
+			const seq = ++this.audioLoadSeq;
 			this.loadedAudioTrackId = track.id;
-			this.loadAudioSourceForTrack(track).then((src) => {
-				if (!this.audioEl) return;
-				if (initialStart > 0) {
-					const el = this.audioEl;
-					const applyInitialSeek = () => {
-						try {
-							const target = el.duration && Number.isFinite(el.duration)
-								? Math.min(initialStart, Math.max(0, el.duration - 0.5))
-								: initialStart;
-							el.currentTime = target;
-							this.currentTime = target;
-						} catch {}
-					};
-					el.addEventListener('loadedmetadata', applyInitialSeek, { once: true });
+
+			this.isLoadingAudioSrc = true;
+			try {
+				if (!this.audioEl.paused) {
+					this.audioEl.pause();
 				}
-				this.audioEl.src = src;
-				this.audioEl
-					.play()
+			} catch {}
+			this.isLoadingAudioSrc = false;
+
+			this.loadAudioSourceForTrack(track).then((src) => {
+				if (!this.audioEl || seq !== this.audioLoadSeq || this.currentTrack?.id !== track.id) {
+					return;
+				}
+				const el = this.audioEl;
+				this.isLoadingAudioSrc = true;
+				try {
+					if (initialStart > 0) {
+						const applyInitialSeek = () => {
+							if (seq !== this.audioLoadSeq || this.currentTrack?.id !== track.id) return;
+							try {
+								const target = el.duration && Number.isFinite(el.duration)
+									? Math.min(initialStart, Math.max(0, el.duration - 0.5))
+									: initialStart;
+								el.currentTime = target;
+								this.currentTime = target;
+							} catch {}
+						};
+						el.addEventListener('loadedmetadata', applyInitialSeek, { once: true });
+					}
+					el.src = src;
+				} finally {
+					this.isLoadingAudioSrc = false;
+				}
+
+				el.play()
 					.then(() => {
+						if (seq !== this.audioLoadSeq) return;
 						this.audioUnlockRequired = false;
 						this.isPlaying = true;
+						this.updatePlaybackState('playing');
 					})
-					.catch((err) => {
+					.catch((err: any) => {
+						if (seq !== this.audioLoadSeq) return;
+						if (err?.name === 'AbortError') return;
 						console.warn('Playback error:', err);
-						this.isPlaying = false;
+						if (err?.name === 'NotAllowedError') {
+							this.audioUnlockRequired = true;
+							this.isPlaying = true;
+						} else {
+							const retryOnCanPlay = () => {
+								if (seq !== this.audioLoadSeq || !this.isPlaying || !this.localAudioEnabled) return;
+								el.play().catch(() => {});
+							};
+							el.addEventListener('canplay', retryOnCanPlay, { once: true });
+						}
 					});
 			});
-		} else {
-			// Companion Mode remote control: set isPlaying=true and broadcast to active speaker device
-			this.isPlaying = true;
 		}
 
 		if (typeof document !== 'undefined') {
@@ -1699,6 +1900,8 @@ class GlobalPlayer {
 	}
 
 	pause() {
+		this.clearEndedAdvanceFallback();
+		this.clearAudioRetry();
 		if (this.audioEl && !this.audioEl.paused) {
 			this.audioEl.pause();
 		}

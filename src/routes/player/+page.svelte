@@ -224,13 +224,42 @@
 			isReportingLyrics = false;
 		}
 	}
-	let trackContextMenu = $state<{
-		x: number;
-		y: number;
-		track: Track;
-		album?: PlayerAlbum;
-		queue?: Track[];
-	} | null>(null);
+	type PlayerContextMenu =
+		| {
+				kind: 'track';
+				x: number;
+				y: number;
+				track: Track;
+				album?: PlayerAlbum;
+				queue?: Track[];
+				queueIndex?: number;
+				playlistContext?: { playlist: PlayerPlaylist; trackIdx: number };
+		  }
+		| {
+				kind: 'album';
+				x: number;
+				y: number;
+				album: PlayerAlbum;
+		  }
+		| {
+				kind: 'artist';
+				x: number;
+				y: number;
+				artist: PlayerArtist;
+		  }
+		| {
+				kind: 'playlist';
+				x: number;
+				y: number;
+				playlist: PlayerPlaylist;
+		  }
+		| {
+				kind: 'player';
+				x: number;
+				y: number;
+		  };
+
+	let playerContextMenu = $state<PlayerContextMenu | null>(null);
 
 	function triggerQueueToast(msg: string) {
 		queueToast = msg;
@@ -242,16 +271,14 @@
 
 	let showShareMenu = $state(false);
 
-	async function copySongLink(track: Track, atSeconds?: number) {
+	async function copyTextWithToast(text: string, toastMsg: string) {
 		if (typeof window === 'undefined') return;
-		const sec = typeof atSeconds === 'number' && atSeconds >= 1 ? Math.floor(atSeconds) : 0;
-		const url = `${window.location.origin}/player?trackId=${track.id}${track.album_id ? `&albumId=${track.album_id}` : ''}${sec > 0 ? `&t=${sec}` : ''}`;
 		try {
 			if (navigator.clipboard && window.isSecureContext) {
-				await navigator.clipboard.writeText(url);
+				await navigator.clipboard.writeText(text);
 			} else {
 				const ta = document.createElement('textarea');
-				ta.value = url;
+				ta.value = text;
 				ta.style.position = 'fixed';
 				ta.style.opacity = '0';
 				document.body.appendChild(ta);
@@ -259,25 +286,112 @@
 				document.execCommand('copy');
 				document.body.removeChild(ta);
 			}
-			triggerQueueToast(sec > 0 ? `Copied link at ${formatTime(sec)}: ${track.title}` : `Copied link: ${track.title}`);
+			triggerQueueToast(toastMsg);
 		} catch {
 			triggerQueueToast('Could not copy link');
 		}
+	}
+
+	async function copySongLink(track: Track, atSeconds?: number) {
+		if (typeof window === 'undefined') return;
+		const sec = typeof atSeconds === 'number' && atSeconds >= 1 ? Math.floor(atSeconds) : 0;
+		const url = `${window.location.origin}/player?trackId=${track.id}${track.album_id ? `&albumId=${track.album_id}` : ''}${sec > 0 ? `&t=${sec}` : ''}`;
+		await copyTextWithToast(
+			url,
+			sec > 0 ? `Copied link at ${formatTime(sec)}: ${track.title}` : `Copied link: ${track.title}`
+		);
+	}
+
+	function clampContextMenuPos(e: MouseEvent, menuW = 224, menuH = 310): { x: number; y: number } {
+		const x = typeof window !== 'undefined' ? Math.min(e.clientX, window.innerWidth - menuW - 12) : e.clientX;
+		const y = typeof window !== 'undefined' ? Math.min(e.clientY, window.innerHeight - menuH - 12) : e.clientY;
+		return { x: Math.max(8, x), y: Math.max(8, y) };
 	}
 
 	function openTrackContextMenu(
 		e: MouseEvent,
 		track: Track,
 		album?: PlayerAlbum,
-		queue?: Track[]
+		queue?: Track[],
+		extra?: { queueIndex?: number; playlistContext?: { playlist: PlayerPlaylist; trackIdx: number } }
 	) {
 		e.preventDefault();
 		e.stopPropagation();
-		const menuW = 210;
-		const menuH = 240;
-		const x = typeof window !== 'undefined' ? Math.min(e.clientX, window.innerWidth - menuW - 12) : e.clientX;
-		const y = typeof window !== 'undefined' ? Math.min(e.clientY, window.innerHeight - menuH - 12) : e.clientY;
-		trackContextMenu = { x: Math.max(8, x), y: Math.max(8, y), track, album, queue };
+		const pos = clampContextMenuPos(e, 224, 320);
+		playerContextMenu = {
+			kind: 'track',
+			...pos,
+			track,
+			album,
+			queue,
+			queueIndex: extra?.queueIndex,
+			playlistContext: extra?.playlistContext
+		};
+	}
+
+	function openAlbumContextMenu(e: MouseEvent, album: PlayerAlbum) {
+		e.preventDefault();
+		e.stopPropagation();
+		const pos = clampContextMenuPos(e, 224, 340);
+		playerContextMenu = { kind: 'album', ...pos, album };
+	}
+
+	function openArtistContextMenu(e: MouseEvent, artist: PlayerArtist) {
+		e.preventDefault();
+		e.stopPropagation();
+		const pos = clampContextMenuPos(e, 224, 290);
+		playerContextMenu = { kind: 'artist', ...pos, artist };
+	}
+
+	function openPlaylistContextMenu(e: MouseEvent, playlist: PlayerPlaylist) {
+		e.preventDefault();
+		e.stopPropagation();
+		const pos = clampContextMenuPos(e, 224, 310);
+		playerContextMenu = { kind: 'playlist', ...pos, playlist };
+	}
+
+	function openPlayerContextMenu(e: MouseEvent) {
+		const target = e.target as HTMLElement | null;
+		if (
+			target &&
+			(target.tagName === 'INPUT' ||
+				target.tagName === 'TEXTAREA' ||
+				target.isContentEditable)
+		) {
+			return;
+		}
+		e.preventDefault();
+		const pos = clampContextMenuPos(e, 224, 310);
+		playerContextMenu = { kind: 'player', ...pos };
+	}
+
+	function playTracksShuffled(tracksList: Track[], albumCtx?: PlayerAlbum) {
+		const playable = tracksList.filter((t) => t.is_missing !== 1);
+		if (playable.length === 0) return;
+		const shuffled = [...playable];
+		for (let i = shuffled.length - 1; i > 0; i--) {
+			const j = Math.floor(Math.random() * (i + 1));
+			[shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+		}
+		player.playTrack(shuffled[0], albumCtx, shuffled);
+	}
+
+	function playTracksNext(tracksList: Track[], label: string) {
+		const playable = tracksList.filter((t) => t.is_missing !== 1);
+		if (playable.length === 0) return;
+		for (let i = playable.length - 1; i >= 0; i--) {
+			player.playNext(playable[i]);
+		}
+		triggerQueueToast(`Playing next: ${label}`);
+	}
+
+	function queueTracksAll(tracksList: Track[], label: string) {
+		const playable = tracksList.filter((t) => t.is_missing !== 1);
+		if (playable.length === 0) return;
+		for (const tr of playable) {
+			player.addToQueue(tr);
+		}
+		triggerQueueToast(`Added ${playable.length} tracks to queue: ${label}`);
 	}
 
 	function playTrackByIdFromStats(trackId: number, albumId: number) {
@@ -293,9 +407,14 @@
 		const alb = albums.find((a) => a.id === albumId);
 		if (alb) {
 			showStatsView = false;
-			selectedType = 'album';
-			selectedAlbum = alb;
-			mobilePlayerTab = 'tracks';
+			selectAlbum(alb);
+			return;
+		}
+		const matchingSingles = singles.filter((s) => s.album_id === albumId);
+		if (matchingSingles.length > 0) {
+			showStatsView = false;
+			const artistName = (matchingSingles[0].album_artist || matchingSingles[0].artist || 'Unknown Artist').trim();
+			selectArtistSingles(artistName, matchingSingles);
 		}
 	}
 
@@ -1365,6 +1484,10 @@
 
 	// Global Keyboard Shortcuts
 	function handleKeyDown(e: KeyboardEvent) {
+		if (e.key === 'Escape' && playerContextMenu) {
+			playerContextMenu = null;
+			return;
+		}
 		const target = e.target as HTMLElement | null;
 		const isRangeSlider = target?.tagName === 'INPUT' && (target as HTMLInputElement).type === 'range';
 
@@ -1909,7 +2032,12 @@
 <svelte:window onkeydown={handleKeyDown} />
 
 <!-- Trax Vault Studio Audio Player (Full Viewport, Non-Scrollable Window) -->
-<div class="flex-1 h-full flex flex-col bg-neutral-950 text-neutral-100 font-sans select-none overflow-hidden min-h-0">
+<div
+	oncontextmenu={openPlayerContextMenu}
+	role="application"
+	aria-label="Trax Vault Audio Player"
+	class="flex-1 h-full flex flex-col bg-neutral-950 text-neutral-100 font-sans select-none overflow-hidden min-h-0"
+>
 	<!-- Live Sync / Companion Display / Listen Together Status Bar -->
 	{#if player.audioUnlockRequired && player.localAudioEnabled}
 		<div class="mx-2 sm:mx-3 mt-2 px-3.5 py-2 rounded-xl bg-emerald-950/90 border border-emerald-500/50 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 shadow-lg">
@@ -3434,6 +3562,7 @@
 							role="button"
 							tabindex="0"
 							onclick={() => selectAlbum(album)}
+							oncontextmenu={(e) => openAlbumContextMenu(e, album)}
 							onkeydown={(e) => {
 								if (e.key === 'Enter') selectAlbum(album);
 							}}
@@ -3535,6 +3664,7 @@
 							role="button"
 							tabindex="0"
 							onclick={() => selectArtistSingles(group.artist, group.tracks)}
+							oncontextmenu={(e) => openAlbumContextMenu(e, buildSinglesAlbumForArtist(group.artist, group.tracks))}
 							onkeydown={(e) => {
 								if (e.key === 'Enter' || e.key === ' ') selectArtistSingles(group.artist, group.tracks);
 							}}
@@ -3602,6 +3732,7 @@
 							role="button"
 							tabindex="0"
 							onclick={() => selectArtist(artist)}
+							oncontextmenu={(e) => openArtistContextMenu(e, artist)}
 							onkeydown={(e) => {
 								if (e.key === 'Enter') selectArtist(artist);
 							}}
@@ -3678,6 +3809,11 @@
 							tabindex="0"
 							onclick={() => {
 								if (!isMissing) playLibrarySong(track);
+							}}
+							oncontextmenu={(e) => {
+								if (isMissing) return;
+								const alb = albums.find((a) => a.id === track.album_id);
+								openTrackContextMenu(e, track, alb, filteredSongs.filter((t) => t.is_missing !== 1));
 							}}
 							onkeydown={(e) => {
 								if (e.key === 'Enter' && !isMissing) playLibrarySong(track);
@@ -3756,6 +3892,7 @@
 							role="button"
 							tabindex="0"
 							onclick={() => selectPlaylist(playlist)}
+							oncontextmenu={(e) => openPlaylistContextMenu(e, playlist)}
 							onkeydown={(e) => {
 								if (e.key === 'Enter') selectPlaylist(playlist);
 							}}
@@ -4015,7 +4152,12 @@
 				/>
 			{:else if selectedType === 'album' && selectedAlbum}
 				<!-- ALBUM HERO BANNER -->
-				<div class="{showLyricsDrawer ? 'p-3 sm:p-4 pb-2 sm:pb-3' : 'p-3 sm:p-6 pb-3 sm:pb-4'} border-b border-neutral-800/60 shrink-0">
+				<div
+					oncontextmenu={(e) => openAlbumContextMenu(e, selectedAlbum!)}
+					role="region"
+					aria-label="Album details"
+					class="{showLyricsDrawer ? 'p-3 sm:p-4 pb-2 sm:pb-3' : 'p-3 sm:p-6 pb-3 sm:pb-4'} border-b border-neutral-800/60 shrink-0"
+				>
 					<div class="flex flex-row items-center sm:items-end gap-3 sm:gap-4">
 						<!-- Big Album Cover -->
 						<div class="relative {showLyricsDrawer ? 'w-16 h-16 sm:w-24 sm:h-24' : 'w-20 h-20 sm:w-36 sm:h-36 md:w-44 md:h-44'} rounded-xl sm:rounded-2xl overflow-hidden bg-neutral-950 shrink-0 shadow-xl sm:shadow-2xl border border-neutral-800">
@@ -4537,7 +4679,12 @@
 				</div>
 			{:else if selectedType === 'playlist' && selectedPlaylist}
 				<!-- PLAYLIST HERO BANNER -->
-				<div class="{showLyricsDrawer ? 'p-3 sm:p-4 pb-2 sm:pb-3' : 'p-3 sm:p-6 pb-3 sm:pb-4'} border-b border-neutral-800/60 shrink-0">
+				<div
+					oncontextmenu={(e) => openPlaylistContextMenu(e, selectedPlaylist!)}
+					role="region"
+					aria-label="Playlist details"
+					class="{showLyricsDrawer ? 'p-3 sm:p-4 pb-2 sm:pb-3' : 'p-3 sm:p-6 pb-3 sm:pb-4'} border-b border-neutral-800/60 shrink-0"
+				>
 					<div class="flex flex-row items-center sm:items-end gap-3 sm:gap-4">
 						<!-- Big Playlist Cover Art -->
 						<div class="relative {showLyricsDrawer ? 'w-16 h-16 sm:w-24 sm:h-24' : 'w-20 h-20 sm:w-36 sm:h-36 md:w-44 md:h-44'} rounded-xl sm:rounded-2xl overflow-hidden bg-neutral-950 shrink-0 shadow-xl sm:shadow-2xl border border-neutral-800">
@@ -4719,7 +4866,10 @@
 									{@const isCurrent = player.currentTrack?.id === track.id}
 									{@const isCurrentPlaying = isCurrent && player.isPlaying}
 									<tr
-										oncontextmenu={(e) => openTrackContextMenu(e, track, undefined, selectedPlaylist!.tracks)}
+										oncontextmenu={(e) =>
+											openTrackContextMenu(e, track, undefined, selectedPlaylist!.tracks, {
+												playlistContext: { playlist: selectedPlaylist!, trackIdx: originalIdx }
+											})}
 										class="group hover:bg-neutral-800/50 transition cursor-pointer rounded-xl h-12 {isCurrent ? 'bg-emerald-950/20 text-white' : 'text-neutral-300'}"
 									>
 										<!-- Track # or Play Action -->
@@ -4991,7 +5141,12 @@
 				</div>
 			{:else if selectedType === 'artist' && selectedArtist}
 				<!-- ARTIST VIEW -->
-				<div class="relative overflow-hidden bg-gradient-to-b from-neutral-800/40 via-neutral-900/60 to-transparent p-3 sm:p-6 pb-3 sm:pb-4 border-b border-neutral-800/80 shrink-0">
+				<div
+					oncontextmenu={(e) => openArtistContextMenu(e, selectedArtist!)}
+					role="region"
+					aria-label="Artist details"
+					class="relative overflow-hidden bg-gradient-to-b from-neutral-800/40 via-neutral-900/60 to-transparent p-3 sm:p-6 pb-3 sm:pb-4 border-b border-neutral-800/80 shrink-0"
+				>
 					<!-- Hero -->
 					<div class="flex flex-row items-center sm:items-end gap-3 sm:gap-5">
 						<!-- Artist Circular Avatar -->
@@ -5244,6 +5399,7 @@
 										role="button"
 										tabindex="0"
 										onclick={() => selectAlbum(alb)}
+										oncontextmenu={(e) => openAlbumContextMenu(e, alb)}
 										onkeydown={(e) => {
 											if (e.key === 'Enter' || e.key === ' ') selectAlbum(alb);
 										}}
@@ -5557,6 +5713,8 @@
 							{#each filteredUserQueueItems as item (`uq_${item.track.id}_${item.absIndex}`)}
 								<div
 									draggable="true"
+									oncontextmenu={(e) =>
+										openTrackContextMenu(e, item.track, undefined, undefined, { queueIndex: item.absIndex })}
 									ondragstart={(e) => {
 										draggedQueueIndex = item.absIndex;
 										e.dataTransfer?.setData('text/plain', String(item.absIndex));
@@ -5611,6 +5769,8 @@
 							{#each filteredContextQueueItems as item (`cq_${item.track.id}_${item.absIndex}`)}
 								<div
 									draggable="true"
+									oncontextmenu={(e) =>
+										openTrackContextMenu(e, item.track, undefined, undefined, { queueIndex: item.absIndex })}
 									ondragstart={(e) => {
 										draggedQueueIndex = item.absIndex;
 										e.dataTransfer?.setData('text/plain', String(item.absIndex));
@@ -5681,6 +5841,11 @@
 			role="button"
 			tabindex="0"
 			onclick={() => { mobilePlayerTab = 'player'; }}
+			oncontextmenu={(e) => {
+				if (player.currentTrack) {
+					openTrackContextMenu(e, player.currentTrack, albums.find((a) => a.id === player.currentTrack?.album_id));
+				}
+			}}
 			onkeydown={(e) => { if (e.key === 'Enter') mobilePlayerTab = 'player'; }}
 			class="flex items-center gap-2 sm:gap-3 flex-1 sm:flex-initial sm:w-1/4 min-w-0 sm:min-w-[160px] sm:max-w-[280px] cursor-pointer group"
 			title="Open Now Playing"
@@ -6781,133 +6946,675 @@
 		</div>
 	{/if}
 
-	<!-- Desktop Right-Click Track Context Menu -->
-	{#if trackContextMenu}
-		{@const ctx = trackContextMenu}
+	<!-- Unified Desktop Right-Click Context Menu (Track / Album / Singles / Artist / Playlist / Player) -->
+	{#if playerContextMenu}
+		{@const ctx = playerContextMenu}
 		<div
 			class="fixed inset-0 z-[100]"
-			onclick={() => (trackContextMenu = null)}
+			onclick={() => (playerContextMenu = null)}
 			oncontextmenu={(e) => {
 				e.preventDefault();
-				trackContextMenu = null;
+				playerContextMenu = null;
 			}}
 			role="presentation"
 		>
 			<div
 				style="left: {ctx.x}px; top: {ctx.y}px;"
-				class="fixed w-52 rounded-xl bg-neutral-900 border border-neutral-700/80 shadow-2xl p-1.5 text-xs text-neutral-200 space-y-0.5 z-[101]"
+				class="fixed w-56 rounded-xl bg-neutral-900/95 backdrop-blur-xl border border-neutral-700/80 shadow-2xl p-1.5 text-xs text-neutral-200 space-y-0.5 z-[101]"
 				onclick={(e) => e.stopPropagation()}
 				role="menu"
 			>
-				<div class="px-2.5 py-1.5 border-b border-neutral-800 mb-1">
-					<div class="font-bold text-white truncate">{ctx.track.title}</div>
-					<div class="text-[10px] text-neutral-400 truncate">
-						{ctx.track.artist || ctx.album?.artist || 'Unknown Artist'}
+				{#if ctx.kind === 'track'}
+					<div class="px-2.5 py-1.5 border-b border-neutral-800 mb-1">
+						<div class="font-bold text-white truncate">{ctx.track.title}</div>
+						<div class="text-[10px] text-neutral-400 truncate">
+							{ctx.track.artist || ctx.album?.artist || ctx.track.album_artist || 'Unknown Artist'}
+						</div>
 					</div>
-				</div>
 
-				<button
-					type="button"
-					onclick={() => {
-						player.playTrack(ctx.track, ctx.album, ctx.queue);
-						trackContextMenu = null;
-					}}
-					class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
-				>
-					<Play class="w-3.5 h-3.5 text-emerald-400 fill-current" />
-					<span class="font-medium text-white">Play Now</span>
-				</button>
-
-				<button
-					type="button"
-					onclick={() => {
-						player.playNext(ctx.track);
-						triggerQueueToast(`Playing next: ${ctx.track.title}`);
-						trackContextMenu = null;
-					}}
-					class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
-				>
-					<ListMusic class="w-3.5 h-3.5 text-emerald-400" />
-					<span>Play Next</span>
-				</button>
-
-				<button
-					type="button"
-					onclick={() => {
-						player.addToQueue(ctx.track);
-						triggerQueueToast(`Added to queue: ${ctx.track.title}`);
-						trackContextMenu = null;
-					}}
-					class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
-				>
-					<ListPlus class="w-3.5 h-3.5 text-emerald-400" />
-					<span>Add to Queue</span>
-				</button>
-
-				<button
-					type="button"
-					onclick={() => {
-						openAddToPlaylist([ctx.track.id], ctx.track.title);
-						trackContextMenu = null;
-					}}
-					class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
-				>
-					<Plus class="w-3.5 h-3.5 text-neutral-300" />
-					<span>Add to Playlist</span>
-				</button>
-
-				<button
-					type="button"
-					onclick={() => {
-						copySongLink(ctx.track);
-						trackContextMenu = null;
-					}}
-					class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
-				>
-					<Share2 class="w-3.5 h-3.5 text-emerald-400" />
-					<span>Copy Song Link</span>
-				</button>
-
-				{#if player.currentTrack?.id === ctx.track.id && player.currentTime >= 1}
 					<button
 						type="button"
 						onclick={() => {
-							copySongLink(ctx.track, player.currentTime);
-							trackContextMenu = null;
+							player.playTrack(ctx.track, ctx.album, ctx.queue);
+							playerContextMenu = null;
 						}}
 						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
 					>
-						<Clock class="w-3.5 h-3.5 text-emerald-400" />
-						<span>Copy Link at {formatTime(player.currentTime)}</span>
+						<Play class="w-3.5 h-3.5 text-emerald-400 fill-current" />
+						<span class="font-medium text-white">Play Now</span>
 					</button>
-				{/if}
 
-				{#if ctx.track.album_id}
+					<button
+						type="button"
+						onclick={() => {
+							player.playNext(ctx.track);
+							triggerQueueToast(`Playing next: ${ctx.track.title}`);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<ListMusic class="w-3.5 h-3.5 text-emerald-400" />
+						<span>Play Next</span>
+					</button>
+
+					<button
+						type="button"
+						onclick={() => {
+							player.addToQueue(ctx.track);
+							triggerQueueToast(`Added to queue: ${ctx.track.title}`);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<ListPlus class="w-3.5 h-3.5 text-emerald-400" />
+						<span>Add to Queue</span>
+					</button>
+
+					<button
+						type="button"
+						onclick={() => {
+							openAddToPlaylist([ctx.track.id], ctx.track.title);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<Plus class="w-3.5 h-3.5 text-neutral-300" />
+						<span>Add to Playlist</span>
+					</button>
+
+					<button
+						type="button"
+						onclick={() => {
+							copySongLink(ctx.track);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<Share2 class="w-3.5 h-3.5 text-emerald-400" />
+						<span>Copy Song Link</span>
+					</button>
+
+					{#if player.currentTrack?.id === ctx.track.id && player.currentTime >= 1}
+						<button
+							type="button"
+							onclick={() => {
+								copySongLink(ctx.track, player.currentTime);
+								playerContextMenu = null;
+							}}
+							class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+						>
+							<Clock class="w-3.5 h-3.5 text-emerald-400" />
+							<span>Copy Link at {formatTime(player.currentTime)}</span>
+						</button>
+					{/if}
+
+					{#if typeof ctx.queueIndex === 'number'}
+						<div class="border-t border-neutral-800 my-1"></div>
+						<button
+							type="button"
+							onclick={() => {
+								player.removeFromQueue(ctx.queueIndex!);
+								playerContextMenu = null;
+							}}
+							class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-rose-950/50 text-rose-300 text-left transition cursor-pointer"
+						>
+							<Trash2 class="w-3.5 h-3.5" />
+							<span>Remove from Queue</span>
+						</button>
+					{/if}
+
+					{#if ctx.playlistContext}
+						<div class="border-t border-neutral-800 my-1"></div>
+						<button
+							type="button"
+							onclick={() => {
+								removePlaylistTrack(ctx.playlistContext!.trackIdx, ctx.track);
+								playerContextMenu = null;
+							}}
+							class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-rose-950/50 text-rose-300 text-left transition cursor-pointer"
+						>
+							<Trash2 class="w-3.5 h-3.5" />
+							<span>Remove from Playlist</span>
+						</button>
+					{/if}
+
+					{#if ctx.track.album_id}
+						<div class="border-t border-neutral-800 my-1"></div>
+						<button
+							type="button"
+							onclick={() => {
+								openAlbumByIdFromStats(ctx.track.album_id);
+								playerContextMenu = null;
+							}}
+							class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+						>
+							<Disc3 class="w-3.5 h-3.5 text-neutral-400" />
+							<span>{ctx.album?.is_singles_container === 1 ? 'Go to Singles' : 'Go to Album'}</span>
+						</button>
+					{/if}
+
+					{#if ctx.track.artist || ctx.album?.artist || ctx.track.album_artist}
+						<button
+							type="button"
+							onclick={() => {
+								openArtistByNameFromStats(ctx.track.album_artist || ctx.album?.artist || ctx.track.artist || '');
+								playerContextMenu = null;
+							}}
+							class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+						>
+							<User class="w-3.5 h-3.5 text-neutral-400" />
+							<span>Go to Artist</span>
+						</button>
+					{/if}
+				{:else if ctx.kind === 'album'}
+					{@const playable = ctx.album.tracks.filter((t) => t.is_missing !== 1)}
+					{@const isSingles = ctx.album.is_singles_container === 1}
+					<div class="px-2.5 py-1.5 border-b border-neutral-800 mb-1">
+						<div class="font-bold text-white truncate">{ctx.album.title}</div>
+						<div class="text-[10px] text-neutral-400 truncate">
+							{ctx.album.artist} &bull; {ctx.album.tracks.length} {isSingles ? (ctx.album.tracks.length === 1 ? 'single' : 'singles') : (ctx.album.tracks.length === 1 ? 'track' : 'tracks')}
+						</div>
+					</div>
+
+					<button
+						type="button"
+						disabled={playable.length === 0}
+						onclick={() => {
+							selectAlbum(ctx.album);
+							if (playable.length > 0) player.playTrack(playable[0], ctx.album, playable);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 disabled:opacity-40 text-left transition cursor-pointer"
+					>
+						<Play class="w-3.5 h-3.5 text-emerald-400 fill-current" />
+						<span class="font-medium text-white">{isSingles ? 'Play All Singles' : 'Play Album'}</span>
+					</button>
+
+					<button
+						type="button"
+						disabled={playable.length === 0}
+						onclick={() => {
+							selectAlbum(ctx.album);
+							playTracksShuffled(playable, ctx.album);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 disabled:opacity-40 text-left transition cursor-pointer"
+					>
+						<Shuffle class="w-3.5 h-3.5 text-emerald-400" />
+						<span>Shuffle Play</span>
+					</button>
+
+					<button
+						type="button"
+						disabled={playable.length === 0}
+						onclick={() => {
+							playTracksNext(playable, ctx.album.title);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 disabled:opacity-40 text-left transition cursor-pointer"
+					>
+						<ListMusic class="w-3.5 h-3.5 text-emerald-400" />
+						<span>Play Next</span>
+					</button>
+
+					<button
+						type="button"
+						disabled={playable.length === 0}
+						onclick={() => {
+							queueTracksAll(playable, ctx.album.title);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 disabled:opacity-40 text-left transition cursor-pointer"
+					>
+						<ListPlus class="w-3.5 h-3.5 text-emerald-400" />
+						<span>Add to Queue</span>
+					</button>
+
+					<button
+						type="button"
+						disabled={playable.length === 0}
+						onclick={() => {
+							openAddToPlaylist(playable.map((t) => t.id), ctx.album.title);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 disabled:opacity-40 text-left transition cursor-pointer"
+					>
+						<Plus class="w-3.5 h-3.5 text-neutral-300" />
+						<span>Add to Playlist</span>
+					</button>
+
+					<button
+						type="button"
+						onclick={async () => {
+							const alb = ctx.album;
+							playerContextMenu = null;
+							if (offlineStorage.isAlbumDownloaded(alb.id)) {
+								const confirmed = await confirmAction({
+									title: 'Remove Offline Album',
+									message: `Remove "${alb.title}" from offline downloads?`,
+									confirmText: 'Remove'
+								});
+								if (confirmed) await offlineStorage.deleteAlbum(alb.id);
+							} else {
+								await offlineStorage.enqueueAlbum(alb);
+								triggerQueueToast(`Queued download: ${alb.title}`);
+							}
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<ArrowDownCircle class="w-3.5 h-3.5 text-emerald-400" />
+						<span>{offlineStorage.isAlbumDownloaded(ctx.album.id) ? 'Remove Offline Download' : 'Download Offline'}</span>
+					</button>
+
 					<div class="border-t border-neutral-800 my-1"></div>
-					<button
-						type="button"
-						onclick={() => {
-							openAlbumByIdFromStats(ctx.track.album_id);
-							trackContextMenu = null;
-						}}
-						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
-					>
-						<Disc3 class="w-3.5 h-3.5 text-neutral-400" />
-						<span>Go to Album</span>
-					</button>
-				{/if}
 
-				{#if ctx.track.artist || ctx.album?.artist}
+					{#if !isSingles}
+						<button
+							type="button"
+							onclick={() => {
+								copyTextWithToast(`${window.location.origin}/player?albumId=${ctx.album.id}`, `Copied link: ${ctx.album.title}`);
+								playerContextMenu = null;
+							}}
+							class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+						>
+							<Share2 class="w-3.5 h-3.5 text-emerald-400" />
+							<span>Copy Album Link</span>
+						</button>
+					{/if}
+
 					<button
 						type="button"
 						onclick={() => {
-							openArtistByNameFromStats(ctx.track.artist || ctx.album?.artist || '');
-							trackContextMenu = null;
+							openArtistByNameFromStats(ctx.album.artist);
+							playerContextMenu = null;
 						}}
 						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
 					>
 						<User class="w-3.5 h-3.5 text-neutral-400" />
 						<span>Go to Artist</span>
+					</button>
+
+					{#if !isSingles && isAdmin}
+						<a
+							href="/album/{ctx.album.id}"
+							onclick={() => (playerContextMenu = null)}
+							class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+						>
+							<ExternalLink class="w-3.5 h-3.5 text-neutral-400" />
+							<span>Open in Vault</span>
+						</a>
+					{/if}
+				{:else if ctx.kind === 'artist'}
+					{@const playable = ctx.artist.tracks.filter((t) => t.is_missing !== 1)}
+					<div class="px-2.5 py-1.5 border-b border-neutral-800 mb-1">
+						<div class="font-bold text-white truncate">{ctx.artist.name}</div>
+						<div class="text-[10px] text-neutral-400 truncate">
+							{ctx.artist.album_count} {ctx.artist.album_count === 1 ? 'album' : 'albums'} &bull; {ctx.artist.song_count} {ctx.artist.song_count === 1 ? 'song' : 'songs'}
+						</div>
+					</div>
+
+					<button
+						type="button"
+						disabled={playable.length === 0}
+						onclick={() => {
+							selectArtist(ctx.artist);
+							if (playable.length > 0) playArtistTrack(playable[0]);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 disabled:opacity-40 text-left transition cursor-pointer"
+					>
+						<Play class="w-3.5 h-3.5 text-emerald-400 fill-current" />
+						<span class="font-medium text-white">Play All Songs</span>
+					</button>
+
+					<button
+						type="button"
+						disabled={playable.length === 0}
+						onclick={() => {
+							selectArtist(ctx.artist);
+							playTracksShuffled(playable);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 disabled:opacity-40 text-left transition cursor-pointer"
+					>
+						<Shuffle class="w-3.5 h-3.5 text-emerald-400" />
+						<span>Shuffle All Songs</span>
+					</button>
+
+					<button
+						type="button"
+						disabled={playable.length === 0}
+						onclick={() => {
+							queueTracksAll(playable, ctx.artist.name);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 disabled:opacity-40 text-left transition cursor-pointer"
+					>
+						<ListPlus class="w-3.5 h-3.5 text-emerald-400" />
+						<span>Add All to Queue</span>
+					</button>
+
+					<button
+						type="button"
+						disabled={playable.length === 0}
+						onclick={() => {
+							openAddToPlaylist(playable.map((t) => t.id), ctx.artist.name);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 disabled:opacity-40 text-left transition cursor-pointer"
+					>
+						<Plus class="w-3.5 h-3.5 text-neutral-300" />
+						<span>Add All to Playlist</span>
+					</button>
+
+					<button
+						type="button"
+						onclick={async () => {
+							const art = ctx.artist;
+							playerContextMenu = null;
+							await offlineStorage.enqueueArtist(art.name, art.albums as any, art.tracks as any);
+							triggerQueueToast(`Queued download: ${art.name}`);
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<ArrowDownCircle class="w-3.5 h-3.5 text-emerald-400" />
+						<span>Download Artist Offline</span>
+					</button>
+
+					<div class="border-t border-neutral-800 my-1"></div>
+
+					<button
+						type="button"
+						onclick={() => {
+							copyTextWithToast(
+								`${window.location.origin}/player?artist=${encodeURIComponent(ctx.artist.name)}`,
+								`Copied link: ${ctx.artist.name}`
+							);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<Share2 class="w-3.5 h-3.5 text-emerald-400" />
+						<span>Copy Artist Link</span>
+					</button>
+
+					<button
+						type="button"
+						onclick={() => {
+							selectArtist(ctx.artist);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<User class="w-3.5 h-3.5 text-neutral-400" />
+						<span>Open Artist Page</span>
+					</button>
+				{:else if ctx.kind === 'playlist'}
+					{@const playable = ctx.playlist.tracks.filter((t) => t.is_missing !== 1)}
+					<div class="px-2.5 py-1.5 border-b border-neutral-800 mb-1">
+						<div class="font-bold text-white truncate">{ctx.playlist.name}</div>
+						<div class="text-[10px] text-neutral-400 truncate">
+							{ctx.playlist.tracks.length} {ctx.playlist.tracks.length === 1 ? 'song' : 'songs'} &bull; {ctx.playlist.is_public ? 'Public' : 'Private'}
+						</div>
+					</div>
+
+					<button
+						type="button"
+						disabled={playable.length === 0}
+						onclick={() => {
+							selectPlaylist(ctx.playlist);
+							if (playable.length > 0) player.playPlaylist(ctx.playlist, playable, 0);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 disabled:opacity-40 text-left transition cursor-pointer"
+					>
+						<Play class="w-3.5 h-3.5 text-emerald-400 fill-current" />
+						<span class="font-medium text-white">Play Playlist</span>
+					</button>
+
+					<button
+						type="button"
+						disabled={playable.length === 0}
+						onclick={() => {
+							selectPlaylist(ctx.playlist);
+							playTracksShuffled(playable);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 disabled:opacity-40 text-left transition cursor-pointer"
+					>
+						<Shuffle class="w-3.5 h-3.5 text-emerald-400" />
+						<span>Shuffle Play</span>
+					</button>
+
+					<button
+						type="button"
+						disabled={playable.length === 0}
+						onclick={() => {
+							queueTracksAll(playable, ctx.playlist.name);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 disabled:opacity-40 text-left transition cursor-pointer"
+					>
+						<ListPlus class="w-3.5 h-3.5 text-emerald-400" />
+						<span>Add to Queue</span>
+					</button>
+
+					<button
+						type="button"
+						onclick={async () => {
+							const pl = ctx.playlist;
+							playerContextMenu = null;
+							if (offlineStorage.isPlaylistDownloaded(pl.id)) {
+								const confirmed = await confirmAction({
+									title: 'Remove Offline Playlist',
+									message: `Remove "${pl.name}" from offline downloads?`,
+									confirmText: 'Remove'
+								});
+								if (confirmed) await offlineStorage.deletePlaylist(pl.id);
+							} else {
+								await offlineStorage.enqueuePlaylist(pl);
+								triggerQueueToast(`Queued download: ${pl.name}`);
+							}
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<ArrowDownCircle class="w-3.5 h-3.5 text-emerald-400" />
+						<span>{offlineStorage.isPlaylistDownloaded(ctx.playlist.id) ? 'Remove Offline Download' : 'Download Offline'}</span>
+					</button>
+
+					<button
+						type="button"
+						onclick={() => {
+							copyTextWithToast(
+								`${window.location.origin}/player?playlistId=${ctx.playlist.id}`,
+								`Copied link: ${ctx.playlist.name}`
+							);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<Share2 class="w-3.5 h-3.5 text-emerald-400" />
+						<span>Copy Playlist Link</span>
+					</button>
+
+					<div class="border-t border-neutral-800 my-1"></div>
+
+					<button
+						type="button"
+						onclick={() => {
+							selectPlaylist(ctx.playlist);
+							editPlaylistName = ctx.playlist.name;
+							editPlaylistComment = ctx.playlist.comment || '';
+							editPlaylistIsPublic = Boolean(ctx.playlist.is_public);
+							editPlaylistError = null;
+							showEditPlaylistModal = true;
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<Pencil class="w-3.5 h-3.5 text-neutral-300" />
+						<span>Edit Playlist</span>
+					</button>
+
+					<button
+						type="button"
+						onclick={() => {
+							selectPlaylist(ctx.playlist);
+							showDeletePlaylistModal = true;
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-rose-950/50 text-rose-300 text-left transition cursor-pointer"
+					>
+						<Trash2 class="w-3.5 h-3.5" />
+						<span>Delete Playlist</span>
+					</button>
+				{:else if ctx.kind === 'player'}
+					<div class="px-2.5 py-1.5 border-b border-neutral-800 mb-1">
+						<div class="font-bold text-white truncate">
+							{player.currentTrack ? player.currentTrack.title : 'Trax Vault Player'}
+						</div>
+						<div class="text-[10px] text-neutral-400 truncate">
+							{player.currentTrack ? (player.currentTrack.artist || player.currentAlbum?.artist || 'Now Playing') : 'Quick Controls'}
+						</div>
+					</div>
+
+					{#if player.currentTrack}
+						<button
+							type="button"
+							onclick={() => {
+								player.togglePlay();
+								playerContextMenu = null;
+							}}
+							class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+						>
+							{#if player.isPlaying}
+								<Pause class="w-3.5 h-3.5 text-emerald-400 fill-current" />
+								<span class="font-medium text-white">Pause</span>
+							{:else}
+								<Play class="w-3.5 h-3.5 text-emerald-400 fill-current" />
+								<span class="font-medium text-white">Resume Playback</span>
+							{/if}
+						</button>
+
+						<button
+							type="button"
+							onclick={() => {
+								player.nextTrack();
+								playerContextMenu = null;
+							}}
+							class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+						>
+							<SkipForward class="w-3.5 h-3.5 text-neutral-300" />
+							<span>Next Track</span>
+						</button>
+
+						<button
+							type="button"
+							onclick={() => {
+								player.previousTrack();
+								playerContextMenu = null;
+							}}
+							class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+						>
+							<SkipBack class="w-3.5 h-3.5 text-neutral-300" />
+							<span>Previous Track</span>
+						</button>
+
+						<button
+							type="button"
+							onclick={() => {
+								player.toggleShuffle();
+								playerContextMenu = null;
+							}}
+							class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+						>
+							<Shuffle class="w-3.5 h-3.5 {player.shuffleEnabled ? 'text-emerald-400' : 'text-neutral-400'}" />
+							<span>Shuffle: {player.shuffleEnabled ? 'On' : 'Off'}</span>
+						</button>
+
+						<div class="border-t border-neutral-800 my-1"></div>
+
+						<button
+							type="button"
+							onclick={() => {
+								if (player.currentTrack) copySongLink(player.currentTrack);
+								playerContextMenu = null;
+							}}
+							class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+						>
+							<Share2 class="w-3.5 h-3.5 text-emerald-400" />
+							<span>Copy Current Song Link</span>
+						</button>
+
+						{#if player.currentTime >= 1}
+							<button
+								type="button"
+								onclick={() => {
+									if (player.currentTrack) copySongLink(player.currentTrack, player.currentTime);
+									playerContextMenu = null;
+								}}
+								class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+							>
+								<Clock class="w-3.5 h-3.5 text-emerald-400" />
+								<span>Copy Link at {formatTime(player.currentTime)}</span>
+							</button>
+						{/if}
+
+						<div class="border-t border-neutral-800 my-1"></div>
+					{/if}
+
+					<button
+						type="button"
+						onclick={() => {
+							showLyricsDrawer = !showLyricsDrawer;
+							if (showLyricsDrawer) showQueueDrawer = false;
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<Mic class="w-3.5 h-3.5 {showLyricsDrawer ? 'text-emerald-400' : 'text-neutral-400'}" />
+						<span>{showLyricsDrawer ? 'Hide Lyrics' : 'Show Lyrics'}</span>
+					</button>
+
+					<button
+						type="button"
+						onclick={() => {
+							showQueueDrawer = !showQueueDrawer;
+							if (showQueueDrawer) showLyricsDrawer = false;
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<ListMusic class="w-3.5 h-3.5 {showQueueDrawer ? 'text-emerald-400' : 'text-neutral-400'}" />
+						<span>{showQueueDrawer ? 'Hide Queue' : 'Show Queue'}</span>
+					</button>
+
+					<button
+						type="button"
+						onclick={() => {
+							newPlaylistName = '';
+							newPlaylistComment = '';
+							newPlaylistIsPublic = false;
+							createPlaylistError = null;
+							showCreatePlaylistModal = true;
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<Plus class="w-3.5 h-3.5 text-neutral-300" />
+						<span>New Playlist</span>
+					</button>
+
+					<button
+						type="button"
+						onclick={() => {
+							showDownloadsManager = true;
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<FolderDown class="w-3.5 h-3.5 text-neutral-400" />
+						<span>Offline Downloads</span>
 					</button>
 				{/if}
 			</div>
