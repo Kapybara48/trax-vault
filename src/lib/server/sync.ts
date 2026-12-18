@@ -13,6 +13,7 @@ export interface SyncPlaybackState {
 	currentAlbum: SyncAlbumMeta | null;
 	activeQueue: Track[];
 	queueIndex: number;
+	userQueueCount?: number;
 	isPlaying: boolean;
 	positionSec: number;
 	durationSec: number;
@@ -102,6 +103,7 @@ function createEmptyPlaybackState(): SyncPlaybackState {
 		currentAlbum: null,
 		activeQueue: [],
 		queueIndex: -1,
+		userQueueCount: 0,
 		isPlaying: false,
 		positionSec: 0,
 		durationSec: 0,
@@ -553,6 +555,10 @@ export function updateRoomPlaybackState(params: {
 			typeof partialState.queueIndex === 'number'
 				? partialState.queueIndex
 				: prevDevState.queueIndex,
+		userQueueCount:
+			typeof partialState.userQueueCount === 'number'
+				? Math.max(0, partialState.userQueueCount)
+				: (prevDevState.userQueueCount ?? 0),
 		isPlaying:
 			typeof partialState.isPlaying === 'boolean'
 				? partialState.isPlaying
@@ -633,6 +639,10 @@ export function updateRoomPlaybackState(params: {
 			partialState.activeQueue !== undefined ? partialState.activeQueue : prevState.activeQueue,
 		queueIndex:
 			typeof partialState.queueIndex === 'number' ? partialState.queueIndex : prevState.queueIndex,
+		userQueueCount:
+			typeof partialState.userQueueCount === 'number'
+				? Math.max(0, partialState.userQueueCount)
+				: (prevState.userQueueCount ?? 0),
 		isPlaying:
 			typeof partialState.isPlaying === 'boolean' ? partialState.isPlaying : prevState.isPlaying,
 		positionSec: nextPositionSec,
@@ -1094,6 +1104,10 @@ export function createSharedRoom(params: {
 			typeof initialState?.queueIndex === 'number'
 				? initialState.queueIndex
 				: baseState.queueIndex,
+		userQueueCount:
+			typeof initialState?.userQueueCount === 'number'
+				? Math.max(0, initialState.userQueueCount)
+				: (baseState.userQueueCount ?? 0),
 		isPlaying:
 			typeof initialState?.isPlaying === 'boolean' ? initialState.isPlaying : baseState.isPlaying,
 		positionSec:

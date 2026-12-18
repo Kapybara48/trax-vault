@@ -835,18 +835,14 @@
 		}
 	}
 
-	// Filtered queue next up tracks (with absolute queue index + primary user-queue flag)
-	let filteredQueueItems = $derived.by(() => {
+	// User-selected Queue items (the single manual queue, draggable & reorderable)
+	let filteredUserQueueItems = $derived.by(() => {
 		const start = player.queueIndex + 1;
 		const userEnd = Math.min(start + player.userQueueCount, player.activeQueue.length);
-		const items = player.activeQueue.slice(start).map((track, offset) => {
-			const absIndex = start + offset;
-			return {
-				track,
-				absIndex,
-				isUserQueued: absIndex < userEnd
-			};
-		});
+		const items = player.activeQueue.slice(start, userEnd).map((track, offset) => ({
+			track,
+			absIndex: start + offset
+		}));
 		if (!queueSearch.trim()) return items;
 		const q = queueSearch.trim().toLowerCase();
 		return items.filter(
@@ -856,8 +852,18 @@
 				(player.currentAlbum?.artist && player.currentAlbum.artist.toLowerCase().includes(q))
 		);
 	});
-	let filteredUserQueueItems = $derived(filteredQueueItems.filter((i) => i.isUserQueued));
-	let filteredContextQueueItems = $derived(filteredQueueItems.filter((i) => !i.isUserQueued));
+
+	// The single next song from the playing album/playlist that will automatically resume after the queue finishes
+	let nextAlbumContextItem = $derived.by(() => {
+		const nextIdx = player.queueIndex + 1 + player.userQueueCount;
+		if (nextIdx >= 0 && nextIdx < player.activeQueue.length) {
+			return { track: player.activeQueue[nextIdx], absIndex: nextIdx };
+		}
+		if (player.repeatMode === 'all' && player.activeQueue.length > 0) {
+			return { track: player.activeQueue[0], absIndex: 0 };
+		}
+		return null;
+	});
 
 	// Filtered tracks within currently selected item (album, artist, or playlist)
 	let displayedTracks = $derived.by(() => {
@@ -5637,48 +5643,72 @@
 				<div class="p-3.5 border-b border-neutral-800/60 flex items-center justify-between shrink-0">
 					<div class="flex items-center gap-2">
 						<ListMusic class="w-4 h-4 text-emerald-400" />
-						<h3 class="font-bold text-xs text-white">Play Queue</h3>
+						<h3 class="font-bold text-xs text-white">
+							Queue {#if player.userQueueCount > 0}<span class="text-emerald-400 font-mono">({player.userQueueCount})</span>{/if}
+						</h3>
 					</div>
-					<button
-						type="button"
-						onclick={() => triggerBackNavigation()}
-						class="text-neutral-400 hover:text-white p-1 rounded-lg hover:bg-neutral-800 cursor-pointer"
-						title="Close Queue"
-					>
-						<X class="w-4 h-4" />
-					</button>
-				</div>
-
-				<!-- Queue Search Input -->
-				<div class="px-3.5 py-2 border-b border-neutral-800/40 shrink-0">
-					<div class="relative">
-						<Search class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500" />
-						<input
-							type="text"
-							bind:value={queueSearch}
-							placeholder="Search in queue..."
-							class="w-full bg-neutral-950/80 text-xs text-white placeholder-neutral-500 rounded-lg pl-8 pr-3 py-1.5 border border-neutral-800 focus:outline-none focus:border-emerald-500/60 transition"
-						/>
-						{#if queueSearch}
+					<div class="flex items-center gap-1.5">
+						{#if player.userQueueCount > 0}
 							<button
 								type="button"
-								onclick={() => (queueSearch = '')}
-								class="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-white text-xs"
+								onclick={() => player.clearUserQueue()}
+								class="text-[10px] font-semibold text-neutral-400 hover:text-rose-400 px-2 py-1 rounded-md bg-neutral-950/80 border border-neutral-800 hover:border-rose-500/40 transition cursor-pointer"
 							>
-								✕
+								Clear
 							</button>
 						{/if}
+						<button
+							type="button"
+							onclick={() => triggerBackNavigation()}
+							class="text-neutral-400 hover:text-white p-1 rounded-lg hover:bg-neutral-800 cursor-pointer"
+							title="Close Queue"
+						>
+							<X class="w-4 h-4" />
+						</button>
 					</div>
 				</div>
+
+				{#if player.userQueueCount > 0}
+					<!-- Queue Search Input -->
+					<div class="px-3.5 py-2 border-b border-neutral-800/40 shrink-0">
+						<div class="relative">
+							<Search class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500" />
+							<input
+								type="text"
+								bind:value={queueSearch}
+								placeholder="Search in queue..."
+								class="w-full bg-neutral-950/80 text-xs text-white placeholder-neutral-500 rounded-lg pl-8 pr-3 py-1.5 border border-neutral-800 focus:outline-none focus:border-emerald-500/60 transition"
+							/>
+							{#if queueSearch}
+								<button
+									type="button"
+									onclick={() => (queueSearch = '')}
+									class="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-white text-xs"
+								>
+									✕
+								</button>
+							{/if}
+						</div>
+					</div>
+				{/if}
 
 				<!-- Drawer Scrollable Body -->
 				<div class="flex-1 overflow-y-auto overscroll-contain p-4 flex flex-col min-h-0">
-					<div class="space-y-2">
+					<div class="space-y-2 flex-1">
 						<span class="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block mb-2">
 							Now Playing
 						</span>
 						{#if player.currentTrack}
-							<div class="p-2.5 rounded-xl bg-neutral-800/60 border border-neutral-700/40 flex items-center gap-3">
+							<div
+								oncontextmenu={(e) => {
+									if (player.currentTrack) {
+										openTrackContextMenu(e, player.currentTrack, albums.find((a) => a.id === player.currentTrack?.album_id));
+									}
+								}}
+								role="region"
+								aria-label="Now Playing"
+								class="p-2.5 rounded-xl bg-neutral-800/60 border border-neutral-700/40 flex items-center gap-3"
+							>
 								<div class="min-w-0 flex-1">
 									<div class="flex items-center gap-1.5">
 										{#if (player.currentTrack.disc_number || 1) > 1}
@@ -5697,19 +5727,13 @@
 							</div>
 						{/if}
 
+						<div class="flex items-center justify-between pt-3 mb-1.5">
+							<span class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+								Up Next in Queue {#if player.userQueueCount > 0}({player.userQueueCount}){/if}
+							</span>
+						</div>
+
 						{#if filteredUserQueueItems.length > 0}
-							<div class="flex items-center justify-between pt-3 mb-1.5">
-								<span class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
-									Next in Queue ({player.userQueueCount})
-								</span>
-								<button
-									type="button"
-									onclick={() => player.clearUserQueue()}
-									class="text-[10px] font-semibold text-neutral-400 hover:text-rose-400 px-2 py-0.5 rounded-md bg-neutral-950/80 border border-neutral-800 hover:border-rose-500/40 transition cursor-pointer"
-								>
-									Clear Queue
-								</button>
-							</div>
 							{#each filteredUserQueueItems as item (`uq_${item.track.id}_${item.absIndex}`)}
 								<div
 									draggable="true"
@@ -5760,75 +5784,51 @@
 									</button>
 								</div>
 							{/each}
-						{/if}
-
-						{#if filteredContextQueueItems.length > 0}
-							<span class="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block pt-3 mb-1.5">
-								Next from Album / Playlist ({filteredContextQueueItems.length})
-							</span>
-							{#each filteredContextQueueItems as item (`cq_${item.track.id}_${item.absIndex}`)}
-								<div
-									draggable="true"
-									oncontextmenu={(e) =>
-										openTrackContextMenu(e, item.track, undefined, undefined, { queueIndex: item.absIndex })}
-									ondragstart={(e) => {
-										draggedQueueIndex = item.absIndex;
-										e.dataTransfer?.setData('text/plain', String(item.absIndex));
-									}}
-									ondragover={(e) => {
-										e.preventDefault();
-										dragOverQueueIndex = item.absIndex;
-									}}
-									ondragleave={() => {
-										if (dragOverQueueIndex === item.absIndex) dragOverQueueIndex = null;
-									}}
-									ondrop={(e) => {
-										e.preventDefault();
-										if (draggedQueueIndex !== null && draggedQueueIndex !== item.absIndex) {
-											player.reorderQueue(draggedQueueIndex, item.absIndex);
-										}
-										draggedQueueIndex = null;
-										dragOverQueueIndex = null;
-									}}
-									ondragend={() => {
-										draggedQueueIndex = null;
-										dragOverQueueIndex = null;
-									}}
-									class="group flex items-center gap-2 p-2 rounded-xl transition border {dragOverQueueIndex === item.absIndex ? 'border-emerald-400 bg-neutral-800/60' : 'border-transparent hover:bg-neutral-800/40'} {draggedQueueIndex === item.absIndex ? 'opacity-40' : ''}"
-								>
-									<GripVertical class="w-3.5 h-3.5 text-neutral-600 group-hover:text-neutral-400 cursor-grab shrink-0" />
-									<button
-										type="button"
-										onclick={() => player.jumpToQueueIndex(item.absIndex)}
-										class="min-w-0 flex-1 text-left cursor-pointer"
-									>
-										<div class="flex items-center gap-1.5">
-											{#if (item.track.disc_number || 1) > 1}
-												<span class="text-[9px] font-mono font-bold text-amber-400 bg-amber-950/60 px-1 py-0.2 rounded border border-amber-800/50 shrink-0">CD {item.track.disc_number}</span>
-											{/if}
-											<div class="text-xs font-medium text-white truncate">{item.track.title}</div>
-										</div>
-										<div class="text-[10px] text-neutral-400 truncate">{item.track.artist || player.currentAlbum?.artist}</div>
-									</button>
-									<span class="text-[10px] font-mono text-neutral-500 shrink-0">{formatDurationMs(item.track.duration_ms)}</span>
-									<button
-										type="button"
-										onclick={() => player.removeFromQueue(item.absIndex)}
-										class="p-1 rounded-md text-neutral-500 hover:text-rose-400 hover:bg-neutral-900 opacity-0 group-hover:opacity-100 transition cursor-pointer shrink-0"
-										title="Remove from Queue"
-									>
-										<X class="w-3.5 h-3.5" />
-									</button>
-								</div>
-							{/each}
-						{/if}
-
-						{#if queueSearch.trim() && filteredQueueItems.length === 0}
+						{:else if queueSearch.trim()}
 							<div class="p-4 text-center text-xs text-neutral-500">
 								No queued songs match "{queueSearch}".
 							</div>
+						{:else}
+							<div class="p-5 rounded-xl border border-dashed border-neutral-800 bg-neutral-950/40 text-center space-y-1">
+								<div class="text-xs font-medium text-neutral-400">Your queue is empty</div>
+								<div class="text-[11px] text-neutral-500">
+									Right-click any song and choose <span class="text-neutral-300">Add to Queue</span> or <span class="text-neutral-300">Play Next</span>.
+								</div>
+							</div>
 						{/if}
 					</div>
+
+					<!-- Single next song from the playing album/playlist (resumes automatically after Queue finishes) -->
+					{#if nextAlbumContextItem}
+						<div class="pt-3 mt-3 border-t border-neutral-800/60 shrink-0">
+							<span class="text-[10px] font-bold uppercase tracking-wider text-neutral-500 block mb-1.5">
+								{player.userQueueCount > 0 ? 'Resumes After Queue' : 'Next Song'}
+								{#if player.currentAlbum?.title}
+									<span class="font-normal normal-case text-neutral-500">&bull; {player.currentAlbum.title}</span>
+								{/if}
+							</span>
+							<div
+								role="button"
+								tabindex="0"
+								onclick={() => player.jumpToQueueIndex(nextAlbumContextItem!.absIndex)}
+								oncontextmenu={(e) =>
+									openTrackContextMenu(e, nextAlbumContextItem!.track, player.currentAlbum || undefined, player.activeQueue)}
+								onkeydown={(e) => {
+									if (e.key === 'Enter' || e.key === ' ') player.jumpToQueueIndex(nextAlbumContextItem!.absIndex);
+								}}
+								class="group flex items-center gap-2.5 p-2 rounded-xl bg-neutral-950/60 border border-neutral-800/70 hover:bg-neutral-800/50 hover:border-neutral-700 transition cursor-pointer"
+							>
+								<div class="w-7 h-7 rounded-lg bg-neutral-900 border border-neutral-800 flex items-center justify-center shrink-0 text-neutral-500 group-hover:text-emerald-400 transition">
+									<SkipForward class="w-3.5 h-3.5" />
+								</div>
+								<div class="min-w-0 flex-1">
+									<div class="text-xs font-medium text-neutral-200 group-hover:text-white truncate">{nextAlbumContextItem.track.title}</div>
+									<div class="text-[10px] text-neutral-500 truncate">{nextAlbumContextItem.track.artist || player.currentAlbum?.artist}</div>
+								</div>
+								<span class="text-[10px] font-mono text-neutral-500 shrink-0">{formatDurationMs(nextAlbumContextItem.track.duration_ms)}</span>
+							</div>
+						</div>
+					{/if}
 				</div>
 			</aside>
 		{/if}

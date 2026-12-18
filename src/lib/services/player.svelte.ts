@@ -43,6 +43,7 @@ export interface SyncPlaybackState {
 	currentAlbum: { id?: number; title: string; artist: string; cover_url: string | null } | null;
 	activeQueue: Track[];
 	queueIndex: number;
+	userQueueCount?: number;
 	isPlaying: boolean;
 	positionSec: number;
 	durationSec: number;
@@ -229,6 +230,7 @@ class GlobalPlayer {
 				album: this.currentAlbum,
 				queue: this.activeQueue,
 				queueIndex: this.queueIndex,
+				userQueueCount: this.userQueueCount,
 				currentTime: Math.round(this.currentTime * 10) / 10,
 				duration: this.duration,
 				savedAt: Date.now()
@@ -372,6 +374,9 @@ class GlobalPlayer {
 						}
 						if (typeof savedSession.queueIndex === 'number') {
 							this.queueIndex = savedSession.queueIndex;
+						}
+						if (typeof savedSession.userQueueCount === 'number') {
+							this.userQueueCount = Math.max(0, savedSession.userQueueCount);
 						}
 						const savedTime = typeof savedSession.currentTime === 'number' ? Math.max(0, savedSession.currentTime) : 0;
 						this.currentTime = savedTime;
@@ -1131,6 +1136,9 @@ class GlobalPlayer {
 			if (typeof state.queueIndex === 'number' && this.queueIndex !== state.queueIndex) {
 				this.queueIndex = state.queueIndex;
 			}
+			if (typeof state.userQueueCount === 'number' && this.userQueueCount !== state.userQueueCount) {
+				this.userQueueCount = Math.max(0, state.userQueueCount);
+			}
 			if (typeof state.shuffleEnabled === 'boolean' && this.shuffleEnabled !== state.shuffleEnabled) {
 				this.shuffleEnabled = state.shuffleEnabled;
 			}
@@ -1210,6 +1218,7 @@ class GlobalPlayer {
 				: null,
 			activeQueue: this.activeQueue,
 			queueIndex: this.queueIndex,
+			userQueueCount: this.userQueueCount,
 			isPlaying: this.isPlaying,
 			positionSec: this.currentTime,
 			durationSec,

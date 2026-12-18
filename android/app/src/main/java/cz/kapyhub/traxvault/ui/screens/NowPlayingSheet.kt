@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -54,6 +55,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -901,6 +903,15 @@ private fun QueuePanel(
     val curIdx = state.currentIndex
     val userQueueStart = if (curIdx >= 0) curIdx + 1 else 0
     val userQueueEnd = (userQueueStart + state.userQueueCount).coerceAtMost(state.queue.size)
+    val userQueuedItems = if (userQueueStart < userQueueEnd) {
+        (userQueueStart until userQueueEnd).map { idx -> idx to state.queue[idx] }
+    } else emptyList()
+    val currentTrack = state.queue.getOrNull(curIdx)
+    val nextAlbumIdx = when {
+        userQueueEnd in state.queue.indices && userQueueEnd != curIdx -> userQueueEnd
+        else -> null
+    }
+    val nextAlbumTrack = nextAlbumIdx?.let { state.queue.getOrNull(it) }
 
     Column(
         modifier = Modifier
@@ -919,14 +930,14 @@ private fun QueuePanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                "Queue (${state.queue.size})",
+                if (state.userQueueCount > 0) "Queue (${state.userQueueCount})" else "Queue",
                 color = EmeraldBright,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
             if (state.userQueueCount > 0) {
                 Text(
-                    text = "Clear Queue (${state.userQueueCount})",
+                    text = "Clear",
                     color = TextSecondary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -938,62 +949,122 @@ private fun QueuePanel(
                 )
             }
         }
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
-            itemsIndexed(state.queue, key = { idx, t -> "${t.id}_$idx" }) { idx, tr ->
-                val isCurrent = idx == curIdx
-                val isUserQueued = idx in userQueueStart until userQueueEnd
 
-                if (idx == userQueueStart && state.userQueueCount > 0) {
+        if (currentTrack != null) {
+            Text(
+                text = "NOW PLAYING",
+                color = TextMuted,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp,
+                modifier = Modifier.padding(bottom = 4.dp, start = 4.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(EmeraldSurfaceTint)
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "NEXT IN QUEUE",
+                        currentTrack.title,
                         color = EmeraldBright,
-                        fontSize = 10.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp, start = 4.dp)
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                } else if (idx == userQueueEnd && idx < state.queue.size && idx > curIdx) {
-                    Text(
-                        text = "NEXT FROM ALBUM / PLAYLIST",
-                        color = TextMuted,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp,
-                        modifier = Modifier.padding(top = 10.dp, bottom = 4.dp, start = 4.dp)
-                    )
+                    Text(currentTrack.displayArtist, color = TextSecondary, fontSize = 11.sp, maxLines = 1)
                 }
+            }
+        }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            when {
-                                isCurrent -> EmeraldSurfaceTint
-                                isUserQueued -> Color(0xFF0E251E)
-                                else -> Color.Transparent
-                            }
-                        )
-                        .clickable { onJump(idx) }
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            tr.title,
-                            color = if (isCurrent) EmeraldBright else TextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = if (isCurrent || isUserQueued) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(tr.displayArtist, color = TextSecondary, fontSize = 11.sp, maxLines = 1)
-                    }
-                    if (!isCurrent) {
+        Text(
+            text = if (userQueuedItems.isNotEmpty()) "UP NEXT IN QUEUE (${userQueuedItems.size})" else "UP NEXT IN QUEUE",
+            color = EmeraldBright,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp,
+            modifier = Modifier.padding(top = 10.dp, bottom = 4.dp, start = 4.dp)
+        )
+
+        if (userQueuedItems.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Queue is empty.\nSwipe or tap a song to add it to Queue.",
+                    color = TextMuted,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                items(userQueuedItems, key = { (idx, t) -> "${t.id}_$idx" }) { (idx, tr) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF0E251E))
+                            .clickable { onJump(idx) }
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                tr.title,
+                                color = TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(tr.displayArtist, color = TextSecondary, fontSize = 11.sp, maxLines = 1)
+                        }
                         IconButton(onClick = { onRemove(idx) }, modifier = Modifier.size(28.dp)) {
                             Icon(Icons.Rounded.Close, "Remove", tint = TextMuted, modifier = Modifier.size(16.dp))
                         }
                     }
+                }
+            }
+        }
+
+        if (nextAlbumTrack != null && nextAlbumIdx != null) {
+            HorizontalDivider(color = ObsidianBorder, modifier = Modifier.padding(vertical = 8.dp))
+            Text(
+                text = if (state.userQueueCount > 0) "RESUMES AFTER QUEUE" else "NEXT SONG",
+                color = TextMuted,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp,
+                modifier = Modifier.padding(bottom = 4.dp, start = 4.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(ObsidianBg)
+                    .clickable { onJump(nextAlbumIdx) }
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        nextAlbumTrack.title,
+                        color = TextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(nextAlbumTrack.displayArtist, color = TextSecondary, fontSize = 11.sp, maxLines = 1)
                 }
             }
         }
