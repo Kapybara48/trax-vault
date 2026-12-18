@@ -66,6 +66,7 @@ function isNonAdminAllowedApi(path: string, method: string): boolean {
 		path === '/api/sync/stream' ||
 		path === '/api/playlists' ||
 		path.startsWith('/api/playlists/') ||
+		path === '/api/likes' ||
 		(path === '/api/stats/listening' && m === 'POST') ||
 		(path === '/api/stats/me' && isReadOnly) ||
 		path === '/api/requests' ||

@@ -151,8 +151,40 @@
 		} catch {}
 	}
 
+	async function clearAllLikes() {
+		const confirmed = await confirmAction({
+			title: 'Clear All Liked Songs & Albums',
+			message: `Remove all ${likedTrackIds.length} liked songs and ${likedAlbumIds.length} liked albums from your Liked collection?`,
+			confirmText: 'Clear All'
+		});
+		if (!confirmed) return;
+		likedTrackIds = [];
+		likedAlbumIds = [];
+		triggerQueueToast('Cleared all likes');
+		try {
+			await fetch('/api/likes', { method: 'DELETE' });
+		} catch {}
+	}
+
 	// Automatic smart playlist built from all liked tracks + all tracks in liked albums
 	const likedPlaylist = $derived.by<PlayerPlaylist>(() => {
+		if (likedTrackIds.length === 0 && likedAlbumIds.length === 0) {
+			return {
+				id: LIKED_PLAYLIST_ID,
+				user_id: data.user?.id || 1,
+				name: 'Liked',
+				comment: 'All your liked songs and liked albums',
+				is_public: 0,
+				created_at: '',
+				updated_at: '',
+				song_count: 0,
+				duration_ms: 0,
+				cover_url: null,
+				tracks: [],
+				is_liked_playlist: true
+			};
+		}
+
 		const trackById = new Map<number, Track>();
 		for (const alb of albums) {
 			for (const tr of alb.tracks) trackById.set(tr.id, tr);
@@ -198,13 +230,6 @@
 			tracks: combined,
 			is_liked_playlist: true
 		};
-	});
-
-	// Keep active selectedPlaylist live-synced when viewing the Liked smart playlist
-	$effect(() => {
-		if (selectedType === 'playlist' && selectedPlaylist?.id === LIKED_PLAYLIST_ID) {
-			selectedPlaylist = likedPlaylist;
-		}
 	});
 
 	function playWholeLibrary(shuffle: boolean) {
@@ -290,7 +315,10 @@
 		data.initialArtist ? 'artist' : (data.initialView === 'playlists' ? 'playlist' : 'album')
 	);
 	let selectedAlbum = $state<PlayerAlbum | null>(null);
-	let selectedPlaylist = $state<PlayerPlaylist | null>(null);
+	let selectedPlaylistRaw = $state<PlayerPlaylist | null>(null);
+	const selectedPlaylist = $derived(
+		selectedPlaylistRaw?.id === LIKED_PLAYLIST_ID ? likedPlaylist : selectedPlaylistRaw
+	);
 	let selectedArtist = $state<PlayerArtist | null>(null);
 
 	// Quality & Transcoding Menus
@@ -656,8 +684,8 @@
 				} else {
 					playlists.push(updatedPl);
 				}
-				if (selectedPlaylist && selectedPlaylist.id === playlistId) {
-					selectedPlaylist = updatedPl;
+				if (selectedPlaylistRaw && selectedPlaylistRaw.id === playlistId) {
+					selectedPlaylistRaw = updatedPl;
 				}
 			}
 		} catch (err) {
@@ -1031,6 +1059,19 @@
 		return null;
 	});
 
+	// O(1) track index map for active playlist (avoids O(N^2) findIndex inside #each)
+	const playlistTrackIndexMap = $derived.by(() => {
+		const map = new Map<number, number>();
+		if (selectedPlaylist?.tracks) {
+			selectedPlaylist.tracks.forEach((t, i) => {
+				if (!map.has(t.id)) map.set(t.id, i);
+			});
+		}
+		return map;
+	});
+
+	let visibleSidebarSongsLimit = $state(120);
+
 	// Filtered tracks within currently selected item (album, artist, or playlist)
 	let displayedTracks = $derived.by(() => {
 		const targetTracks = selectedType === 'album'
@@ -1067,7 +1108,7 @@
 	function selectAlbum(album: PlayerAlbum) {
 		selectedType = 'album';
 		selectedAlbum = album;
-		selectedPlaylist = null;
+		selectedPlaylistRaw = null;
 		selectedArtist = null;
 		albumTrackSearch = '';
 		mobilePlayerTab = 'tracks';
@@ -1075,7 +1116,7 @@
 
 	function selectPlaylist(playlist: PlayerPlaylist) {
 		selectedType = 'playlist';
-		selectedPlaylist = playlist;
+		selectedPlaylistRaw = playlist;
 		selectedAlbum = null;
 		selectedArtist = null;
 		albumTrackSearch = '';
@@ -1090,7 +1131,7 @@
 			selectedArtist = found;
 			selectedType = 'artist';
 			selectedAlbum = null;
-			selectedPlaylist = null;
+			selectedPlaylistRaw = null;
 			albumTrackSearch = '';
 			mobilePlayerTab = 'tracks';
 			loadArtistMetadataIfMissing(found);
@@ -1641,7 +1682,7 @@
 					selectAlbum(albums[0]);
 					libraryTab = 'albums';
 				} else {
-					selectedPlaylist = null;
+					selectedPlaylistRaw = null;
 				}
 			} else {
 				await alertAction('Failed to delete playlist', 'Error');
@@ -4008,8 +4049,8 @@
 						</div>
 					{/if}
 				{:else if libraryTab === 'songs'}
-					<!-- ALL SONGS LIST -->
-					{#each filteredSongs as track}
+					<!-- ALL SONGS LIST (paginated for instant rendering) -->
+					{#each filteredSongs.slice(0, visibleSidebarSongsLimit) as track (track.id)}
 						{@const isCurrentTrack = player.currentTrack?.id === track.id}
 						{@const isCurrentPlaying = isCurrentTrack && player.isPlaying}
 						{@const isMissing = track.is_missing === 1}
@@ -4065,6 +4106,16 @@
 							</div>
 						</div>
 					{/each}
+
+					{#if filteredSongs.length > visibleSidebarSongsLimit}
+						<button
+							type="button"
+							onclick={() => (visibleSidebarSongsLimit += 120)}
+							class="w-full mt-2 py-2 rounded-xl bg-neutral-900/80 hover:bg-neutral-800 border border-neutral-800 text-xs font-semibold text-neutral-300 hover:text-white transition cursor-pointer"
+						>
+							Show more ({filteredSongs.length - visibleSidebarSongsLimit} remaining)
+						</button>
+					{/if}
 
 					{#if filteredSongs.length === 0}
 						<div class="p-6 text-center text-xs text-neutral-500">
@@ -5053,6 +5104,18 @@
 									<span class="hidden sm:inline">Shuffle</span>
 								</button>
 
+								{#if selectedPlaylist.is_liked_playlist && (likedTrackIds.length > 0 || likedAlbumIds.length > 0)}
+									<button
+										type="button"
+										onclick={clearAllLikes}
+										class="p-1 sm:p-1.5 rounded-xl bg-rose-950/20 border border-rose-900/40 text-rose-300 hover:bg-rose-950/50 hover:text-rose-200 text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
+										title="Clear all liked songs & albums"
+									>
+										<Trash2 class="w-3.5 h-3.5" />
+										<span class="hidden sm:inline">Clear Likes</span>
+									</button>
+								{/if}
+
 								{#if !selectedPlaylist.is_liked_playlist}
 									<!-- Edit Details Button -->
 									<button
@@ -5154,7 +5217,7 @@
 							</thead>
 							<tbody class="divide-y divide-neutral-800/30">
 								{#each displayedTracks as track, idx (track.id + '-' + idx)}
-									{@const originalIdx = selectedPlaylist.tracks.findIndex((t) => t.id === track.id)}
+									{@const originalIdx = playlistTrackIndexMap.get(track.id) ?? idx}
 									{@const isCurrent = player.currentTrack?.id === track.id}
 									{@const isCurrentPlaying = isCurrent && player.isPlaying}
 									<tr
@@ -5431,9 +5494,13 @@
 							<div class="w-14 h-14 rounded-2xl bg-neutral-800/80 text-emerald-400 flex items-center justify-center mb-3 shadow-inner">
 								<ListMusic class="w-7 h-7" />
 							</div>
-							<h3 class="text-sm font-bold text-neutral-200">This playlist is currently empty</h3>
+							<h3 class="text-sm font-bold text-neutral-200">
+								{selectedPlaylist.is_liked_playlist ? 'No liked songs yet' : 'This playlist is currently empty'}
+							</h3>
 							<p class="text-xs text-neutral-400 mt-1 max-w-sm">
-								Add songs from your albums by clicking the "+ Add to Playlist" button on any track row.
+								{selectedPlaylist.is_liked_playlist
+									? 'Click the heart icon on any song or album to add it to your Liked collection.'
+									: 'Add songs from your albums by clicking the "+ Add to Playlist" button on any track row.'}
 							</p>
 							<button
 								type="button"

@@ -59,3 +59,14 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ error: err.message || 'Failed to toggle like' }, { status: 500 });
 	}
 };
+
+export const DELETE: RequestHandler = async ({ locals }) => {
+	const userId = locals.user?.id || 1;
+	try {
+		db.prepare(`DELETE FROM starred_items WHERE user_id = ? AND item_type IN ('track', 'album')`).run(userId);
+		return json({ success: true, likedTrackIds: [], likedAlbumIds: [] });
+	} catch (err: any) {
+		console.error('Failed to clear likes:', err);
+		return json({ error: err.message || 'Failed to clear likes' }, { status: 500 });
+	}
+};
