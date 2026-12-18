@@ -4067,7 +4067,13 @@
 									<span class="text-neutral-400">{selectedAlbum.release_year}</span>
 								{/if}
 								<span>&bull;</span>
-								<span class="text-neutral-400">{selectedAlbum.tracks.length} tracks{albumHasMultipleDiscs ? ` (${albumDiscCount} CDs)` : ''}</span>
+								<span class="text-neutral-400">
+									{#if selectedAlbum.is_singles_container === 1}
+										{selectedAlbum.tracks.length} {selectedAlbum.tracks.length === 1 ? 'single' : 'singles'}
+									{:else}
+										{selectedAlbum.tracks.length} tracks{albumHasMultipleDiscs ? ` (${albumDiscCount} CDs)` : ''}
+									{/if}
+								</span>
 								{#if selectedAlbum.genre && !showLyricsDrawer}
 									<span class="hidden sm:inline">&bull;</span>
 									<span class="hidden sm:inline-block px-2 py-0.5 rounded bg-neutral-800 text-neutral-300 border border-neutral-700/60 text-[10px]">
@@ -4207,7 +4213,7 @@
 					<table class="w-full text-left text-xs border-collapse">
 						<thead class="text-neutral-400 border-b border-neutral-800/60 sticky top-0 bg-neutral-900/90 backdrop-blur z-10">
 							<tr class="h-8">
-								<th class="w-10 text-center font-semibold">#</th>
+								<th class="w-10 text-center font-semibold">{selectedAlbum.is_singles_container === 1 ? '' : '#'}</th>
 								<th class="font-semibold">Title</th>
 								{#if !showLyricsDrawer}
 									<th class="font-semibold hidden sm:table-cell">Quality</th>
@@ -4220,7 +4226,7 @@
 						<tbody class="divide-y divide-neutral-800/30">
 							{#each displayedTracks as track, idx}
 								{@const currentDisc = track.disc_number || 1}
-								{@const showDiscHeader = selectedType === 'album' && albumHasMultipleDiscs && !albumTrackSearch.trim() && (idx === 0 || (displayedTracks[idx - 1]?.disc_number || 1) !== currentDisc)}
+								{@const showDiscHeader = selectedType === 'album' && selectedAlbum.is_singles_container !== 1 && albumHasMultipleDiscs && !albumTrackSearch.trim() && (idx === 0 || (displayedTracks[idx - 1]?.disc_number || 1) !== currentDisc)}
 								{@const discStats = showDiscHeader ? getDiscStats(currentDisc) : null}
 
 								{#if showDiscHeader}
@@ -4288,7 +4294,11 @@
 												<span class="w-0.5 bg-emerald-400 animate-pulse h-full"></span>
 											</div>
 										{:else}
-											<span class="group-hover:hidden text-neutral-500">{track.track_number || idx + 1}</span>
+											{#if selectedAlbum.is_singles_container === 1}
+												<Music class="w-3.5 h-3.5 text-neutral-600 mx-auto group-hover:hidden" />
+											{:else}
+												<span class="group-hover:hidden text-neutral-500">{track.track_number || idx + 1}</span>
+											{/if}
 											<Play class="w-3.5 h-3.5 fill-current mx-auto hidden group-hover:block text-emerald-400" />
 										{/if}
 									</td>
