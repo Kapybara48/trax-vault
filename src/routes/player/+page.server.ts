@@ -13,6 +13,7 @@ export interface PlayerPlaylist extends Playlist {
 	duration_ms: number;
 	cover_url: string | null;
 	tracks: Track[];
+	is_liked_playlist?: boolean;
 }
 
 export interface PlayerArtist {
@@ -253,11 +254,27 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		})
 		.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 
+	// Fetch user's liked tracks & albums (shared with Subsonic starred_items)
+	const starredRows = db
+		.prepare(
+			`SELECT item_type, item_id FROM starred_items WHERE user_id = ? AND item_type IN ('track', 'album') ORDER BY created_at DESC, id DESC`
+		)
+		.all(userId) as Array<{ item_type: string; item_id: number }>;
+
+	const likedTrackIds: number[] = [];
+	const likedAlbumIds: number[] = [];
+	for (const r of starredRows) {
+		if (r.item_type === 'track') likedTrackIds.push(r.item_id);
+		else if (r.item_type === 'album') likedAlbumIds.push(r.item_id);
+	}
+
 	return {
 		albums,
 		singles,
 		playlists,
 		artists,
+		likedTrackIds,
+		likedAlbumIds,
 		initialAlbumId,
 		initialTrackId,
 		initialTimeSeconds,

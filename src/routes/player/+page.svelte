@@ -57,7 +57,8 @@
 		BarChart3,
 		GripVertical,
 		Flag,
-		Share2
+		Share2,
+		Heart
 	} from '@lucide/svelte';
 	import AddToPlaylistModal from '$lib/components/AddToPlaylistModal.svelte';
 	import DownloadsManagerModal from '$lib/components/DownloadsManagerModal.svelte';
@@ -70,17 +71,182 @@
 	const isAdmin = $derived(Boolean(data.authDisabled || data.user?.role === 'admin'));
 
 	// Local data collections (kept reactively synced when SvelteKit reloads page data)
+	const LIKED_PLAYLIST_ID = -999999;
 	let albums = $state<PlayerAlbum[]>([...data.albums]);
 	let singles = $state<Track[]>([...(data.singles || [])]);
 	let playlists = $state<PlayerPlaylist[]>([...data.playlists]);
 	let artists = $state<PlayerArtist[]>([...(data.artists || [])]);
+	let likedTrackIds = $state<number[]>([...(data.likedTrackIds || [])]);
+	let likedAlbumIds = $state<number[]>([...(data.likedAlbumIds || [])]);
 
 	$effect(() => {
 		albums = [...data.albums];
 		singles = [...(data.singles || [])];
 		playlists = [...data.playlists];
 		artists = [...(data.artists || [])];
+		likedTrackIds = [...(data.likedTrackIds || [])];
+		likedAlbumIds = [...(data.likedAlbumIds || [])];
 	});
+
+	const likedTrackIdSet = $derived(new Set(likedTrackIds));
+	const likedAlbumIdSet = $derived(new Set(likedAlbumIds));
+
+	function isTrackLiked(trackId: number): boolean {
+		return likedTrackIdSet.has(trackId);
+	}
+
+	function isAlbumLiked(albumId: number): boolean {
+		return likedAlbumIdSet.has(albumId);
+	}
+
+	async function toggleTrackLike(track: Track, e?: MouseEvent) {
+		if (e) e.stopPropagation();
+		const wasLiked = likedTrackIdSet.has(track.id);
+		const nextLiked = !wasLiked;
+		// Optimistic update
+		if (nextLiked) {
+			likedTrackIds = [track.id, ...likedTrackIds.filter((id) => id !== track.id)];
+			triggerQueueToast(`Liked: ${track.title}`);
+		} else {
+			likedTrackIds = likedTrackIds.filter((id) => id !== track.id);
+			triggerQueueToast(`Removed from Liked: ${track.title}`);
+		}
+		try {
+			const res = await fetch('/api/likes', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ type: 'track', id: track.id, liked: nextLiked })
+			});
+			if (res.ok) {
+				const d = await res.json();
+				if (Array.isArray(d.likedTrackIds)) likedTrackIds = d.likedTrackIds;
+				if (Array.isArray(d.likedAlbumIds)) likedAlbumIds = d.likedAlbumIds;
+			}
+		} catch {}
+	}
+
+	async function toggleAlbumLike(album: PlayerAlbum, e?: MouseEvent) {
+		if (e) e.stopPropagation();
+		if (album.is_singles_container === 1 || album.id <= 0) return;
+		const wasLiked = likedAlbumIdSet.has(album.id);
+		const nextLiked = !wasLiked;
+		if (nextLiked) {
+			likedAlbumIds = [album.id, ...likedAlbumIds.filter((id) => id !== album.id)];
+			triggerQueueToast(`Liked album: ${album.title}`);
+		} else {
+			likedAlbumIds = likedAlbumIds.filter((id) => id !== album.id);
+			triggerQueueToast(`Unliked album: ${album.title}`);
+		}
+		try {
+			const res = await fetch('/api/likes', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ type: 'album', id: album.id, liked: nextLiked })
+			});
+			if (res.ok) {
+				const d = await res.json();
+				if (Array.isArray(d.likedTrackIds)) likedTrackIds = d.likedTrackIds;
+				if (Array.isArray(d.likedAlbumIds)) likedAlbumIds = d.likedAlbumIds;
+			}
+		} catch {}
+	}
+
+	// Automatic smart playlist built from all liked tracks + all tracks in liked albums
+	const likedPlaylist = $derived.by<PlayerPlaylist>(() => {
+		const trackById = new Map<number, Track>();
+		for (const alb of albums) {
+			for (const tr of alb.tracks) trackById.set(tr.id, tr);
+		}
+		for (const s of singles) {
+			trackById.set(s.id, s);
+		}
+
+		const seen = new Set<number>();
+		const combined: Track[] = [];
+		// 1. Individually liked songs (most recently liked first)
+		for (const id of likedTrackIds) {
+			const tr = trackById.get(id);
+			if (tr && !seen.has(tr.id)) {
+				seen.add(tr.id);
+				combined.push(tr);
+			}
+		}
+		// 2. All songs from liked albums (most recently liked album first)
+		for (const albId of likedAlbumIds) {
+			const alb = albums.find((a) => a.id === albId);
+			if (!alb) continue;
+			for (const tr of alb.tracks) {
+				if (!seen.has(tr.id)) {
+					seen.add(tr.id);
+					combined.push(tr);
+				}
+			}
+		}
+
+		const totalDuration = combined.reduce((sum, t) => sum + (t.duration_ms || 0), 0);
+		return {
+			id: LIKED_PLAYLIST_ID,
+			user_id: data.user?.id || 1,
+			name: 'Liked',
+			comment: 'All your liked songs and liked albums',
+			is_public: 0,
+			created_at: '',
+			updated_at: '',
+			song_count: combined.length,
+			duration_ms: totalDuration,
+			cover_url: combined[0]?.cover_url || combined[0]?.album_cover_url || null,
+			tracks: combined,
+			is_liked_playlist: true
+		};
+	});
+
+	// Keep active selectedPlaylist live-synced when viewing the Liked smart playlist
+	$effect(() => {
+		if (selectedType === 'playlist' && selectedPlaylist?.id === LIKED_PLAYLIST_ID) {
+			selectedPlaylist = likedPlaylist;
+		}
+	});
+
+	function playWholeLibrary(shuffle: boolean) {
+		const seen = new Set<number>();
+		const playable: Track[] = [];
+		for (const tr of allLibraryTracks) {
+			if (tr.is_missing === 1 || seen.has(tr.id)) continue;
+			seen.add(tr.id);
+			playable.push(tr);
+		}
+		if (playable.length === 0) {
+			triggerQueueToast('No playable songs in library');
+			return;
+		}
+
+		let queueList = playable;
+		if (shuffle) {
+			queueList = [...playable];
+			for (let i = queueList.length - 1; i > 0; i--) {
+				const j = Math.floor(Math.random() * (i + 1));
+				[queueList[i], queueList[j]] = [queueList[j], queueList[i]];
+			}
+		}
+
+		const first = queueList[0];
+		const syntheticLibraryAlbum: PlayerAlbum = {
+			id: shuffle ? -999998 : -999997,
+			musicbrainz_id: null,
+			title: shuffle ? 'Library Shuffle' : 'Entire Library',
+			artist: `${queueList.length} songs`,
+			release_year: null,
+			genre: null,
+			cover_url: first.cover_url || first.album_cover_url || null,
+			media_type: 'Library',
+			notes: null,
+			created_at: '',
+			updated_at: '',
+			tracks: queueList
+		};
+		player.playTrack(first, syntheticLibraryAlbum, queueList, 0);
+		triggerQueueToast(shuffle ? `Shuffling entire library (${queueList.length} songs)` : `Playing entire library (${queueList.length} songs)`);
+	}
 
 	// Downloads Manager Modal State
 	let showDownloadsManager = $state(false);
@@ -1745,10 +1911,15 @@
 						restoredFromSavedView = true;
 					}
 				} else if (savedView.selectedType === 'playlist' && savedView.selectedPlaylistId) {
-					const foundPl = playlists.find((p) => p.id === savedView.selectedPlaylistId);
-					if (foundPl) {
-						selectPlaylist(foundPl);
+					if (savedView.selectedPlaylistId === LIKED_PLAYLIST_ID) {
+						selectPlaylist(likedPlaylist);
 						restoredFromSavedView = true;
+					} else {
+						const foundPl = playlists.find((p) => p.id === savedView.selectedPlaylistId);
+						if (foundPl) {
+							selectPlaylist(foundPl);
+							restoredFromSavedView = true;
+						}
 					}
 				} else if (savedView.selectedSinglesArtist) {
 					const targetArtist = String(savedView.selectedSinglesArtist).toLowerCase().trim();
@@ -2214,8 +2385,18 @@
 								{/if}
 							</div>
 
-							<!-- Quality Pill -->
+								<!-- Quality Pill + Like Button (Mobile) -->
 							<div class="flex items-center justify-center gap-2 pt-0.5 relative">
+								<button
+									type="button"
+									onclick={(e) => player.currentTrack && toggleTrackLike(player.currentTrack, e)}
+									class="p-1.5 rounded-full border transition cursor-pointer {player.currentTrack && isTrackLiked(player.currentTrack.id)
+										? 'bg-rose-500/20 border-rose-500/50 text-rose-400'
+										: 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-rose-400'}"
+									title={player.currentTrack && isTrackLiked(player.currentTrack.id) ? 'Remove from Liked' : 'Like song'}
+								>
+									<Heart class="w-3.5 h-3.5 {player.currentTrack && isTrackLiked(player.currentTrack.id) ? 'fill-rose-400' : ''}" />
+								</button>
 								<button
 									type="button"
 									onclick={() => (showQualityMenu = !showQualityMenu)}
@@ -3537,6 +3718,28 @@
 					</button>
 				</div>
 
+				<!-- Play Entire Library Quick Actions -->
+				<div class="grid grid-cols-2 gap-1.5">
+					<button
+						type="button"
+						onclick={() => playWholeLibrary(false)}
+						class="flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl bg-neutral-950/70 hover:bg-neutral-800 border border-neutral-800 hover:border-emerald-500/40 text-[11px] font-semibold text-neutral-200 hover:text-white transition cursor-pointer"
+						title="Play entire library in order"
+					>
+						<Play class="w-3 h-3 text-emerald-400 fill-current shrink-0" />
+						<span class="truncate">Play All</span>
+					</button>
+					<button
+						type="button"
+						onclick={() => playWholeLibrary(true)}
+						class="flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 transition cursor-pointer"
+						title="Shuffle play your entire library"
+					>
+						<Shuffle class="w-3 h-3 shrink-0" />
+						<span class="truncate">Shuffle All</span>
+					</button>
+				</div>
+
 				<!-- Search Input -->
 				<div class="relative">
 					<Search class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500" />
@@ -3870,6 +4073,50 @@
 					{/if}
 				{:else}
 					<!-- PLAYLISTS LIST -->
+					<!-- Pinned Automatic Liked Smart Playlist -->
+					{@const isLikedSelected = selectedType === 'playlist' && selectedPlaylist?.id === LIKED_PLAYLIST_ID}
+					{@const isPlayingLiked = player.currentAlbum?.id === -LIKED_PLAYLIST_ID && player.isPlaying}
+					<div
+						role="button"
+						tabindex="0"
+						onclick={() => selectPlaylist(likedPlaylist)}
+						oncontextmenu={(e) => openPlaylistContextMenu(e, likedPlaylist)}
+						onkeydown={(e) => {
+							if (e.key === 'Enter' || e.key === ' ') selectPlaylist(likedPlaylist);
+						}}
+						class="w-full flex items-center gap-2.5 p-2 rounded-xl transition text-left cursor-pointer group border {isLikedSelected
+							? 'bg-rose-950/35 border-rose-500/50 text-white shadow-md'
+							: 'border-rose-900/30 bg-rose-950/10 text-neutral-200 hover:bg-rose-950/25 hover:border-rose-500/40 hover:text-white'}"
+					>
+						<div class="relative w-11 h-11 rounded-lg overflow-hidden bg-gradient-to-br from-rose-500 via-pink-500 to-fuchsia-600 shrink-0 shadow-sm flex items-center justify-center">
+							<Heart class="w-5 h-5 text-white fill-white" />
+						</div>
+						<div class="min-w-0 flex-1">
+							<div class="text-xs font-bold truncate {isPlayingLiked ? 'text-rose-300' : 'text-white'}">
+								Liked
+							</div>
+							<div class="text-[10px] text-neutral-400 truncate mt-0.5 flex items-center gap-1.5">
+								<span>{likedPlaylist.tracks.length} {likedPlaylist.tracks.length === 1 ? 'song' : 'songs'}</span>
+								<span>&bull;</span>
+								<span class="text-rose-400">Auto</span>
+							</div>
+						</div>
+						{#if likedPlaylist.tracks.length > 0}
+							<button
+								type="button"
+								onclick={(e) => {
+									e.stopPropagation();
+									selectPlaylist(likedPlaylist);
+									player.playPlaylist(likedPlaylist, likedPlaylist.tracks, 0);
+								}}
+								class="w-7 h-7 rounded-full bg-rose-500 hover:bg-rose-400 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition shadow-md cursor-pointer shrink-0"
+								title="Play Liked"
+							>
+								<Play class="w-3.5 h-3.5 fill-current ml-0.5" />
+							</button>
+						{/if}
+					</div>
+
 					<!-- Quick Add Card -->
 					<button
 						type="button"
@@ -4275,6 +4522,21 @@
 									<span class="hidden sm:inline">Shuffle</span>
 								</button>
 
+								{#if selectedAlbum.is_singles_container !== 1 && selectedAlbum.id > 0}
+									{@const albLiked = isAlbumLiked(selectedAlbum.id)}
+									<button
+										type="button"
+										onclick={(e) => toggleAlbumLike(selectedAlbum!, e)}
+										class="p-1 sm:p-1.5 rounded-xl border text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer {albLiked
+											? 'bg-rose-500/20 border-rose-500/50 text-rose-300 hover:bg-rose-500/30'
+											: 'bg-neutral-800/80 border-neutral-700/70 text-neutral-300 hover:text-rose-300 hover:border-rose-500/40 hover:bg-neutral-700'}"
+										title={albLiked ? 'Remove album from Liked' : 'Like album (adds all its songs to Liked)'}
+									>
+										<Heart class="w-3.5 h-3.5 {albLiked ? 'fill-rose-400 text-rose-400' : ''}" />
+										<span class="hidden sm:inline">{albLiked ? 'Liked' : 'Like'}</span>
+									</button>
+								{/if}
+
 								<!-- Open in Album Details (Admins only) -->
 								{#if isAdmin}
 									<a
@@ -4562,15 +4824,26 @@
 										{formatDurationMs(track.duration_ms)}
 									</td>
 
-									<!-- Add to Playlist & Download Actions -->
+									<!-- Like, Add to Playlist & Download Actions -->
 									<td class="text-center pr-3 whitespace-nowrap">
+										<button
+											type="button"
+											onclick={(e) => toggleTrackLike(track, e)}
+											class="p-1 rounded transition cursor-pointer {isTrackLiked(track.id)
+												? 'text-rose-400 hover:text-rose-300 hover:bg-rose-950/40'
+												: 'text-neutral-500 hover:text-rose-400 hover:bg-neutral-800'}"
+											title={isTrackLiked(track.id) ? 'Remove from Liked' : 'Like song'}
+										>
+											<Heart class="w-3.5 h-3.5 {isTrackLiked(track.id) ? 'fill-rose-400' : ''}" />
+										</button>
+
 										<button
 											type="button"
 											onclick={(e) => {
 												e.stopPropagation();
 												openAddToPlaylist([track.id], track.title);
 											}}
-											class="p-1 rounded text-neutral-500 hover:text-emerald-400 hover:bg-neutral-800 transition"
+											class="p-1 rounded text-neutral-500 hover:text-emerald-400 hover:bg-neutral-800 transition ml-0.5"
 											title="Add to Playlist"
 										>
 											<ListPlus class="w-3.5 h-3.5" />
@@ -4694,7 +4967,11 @@
 					<div class="flex flex-row items-center sm:items-end gap-3 sm:gap-4">
 						<!-- Big Playlist Cover Art -->
 						<div class="relative {showLyricsDrawer ? 'w-16 h-16 sm:w-24 sm:h-24' : 'w-20 h-20 sm:w-36 sm:h-36 md:w-44 md:h-44'} rounded-xl sm:rounded-2xl overflow-hidden bg-neutral-950 shrink-0 shadow-xl sm:shadow-2xl border border-neutral-800">
-							{#if selectedPlaylist.cover_url}
+							{#if selectedPlaylist.is_liked_playlist}
+								<div class="w-full h-full flex items-center justify-center bg-gradient-to-br from-rose-500 via-pink-500 to-fuchsia-600 text-white">
+									<Heart class="{showLyricsDrawer ? 'w-8 h-8' : 'w-10 h-10 sm:w-16 sm:h-16'} fill-white" />
+								</div>
+							{:else if selectedPlaylist.cover_url}
 								<img src={selectedPlaylist.cover_url} alt={selectedPlaylist.name} class="w-full h-full object-cover" />
 							{:else}
 								<div class="w-full h-full flex items-center justify-center bg-gradient-to-br from-neutral-900 via-neutral-950 to-emerald-950/20 text-emerald-400">
@@ -4706,20 +4983,27 @@
 						<!-- Playlist Metadata Header -->
 						<div class="flex-1 min-w-0 text-left space-y-1">
 							<div class="flex flex-wrap items-center justify-start gap-1 sm:gap-1.5">
-								<span class="text-[9px] sm:text-[10px] font-bold uppercase tracking-widest text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-800/50">
-									Playlist
-								</span>
-
-								{#if selectedPlaylist.is_public}
-									<span class="text-[9px] sm:text-[10px] font-medium text-emerald-300 bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-600/50 flex items-center gap-1">
-										<Globe class="w-2.5 h-2.5 sm:w-3 sm:h-3 text-emerald-400" />
-										Public
+								{#if selectedPlaylist.is_liked_playlist}
+									<span class="text-[9px] sm:text-[10px] font-bold uppercase tracking-widest text-rose-300 bg-rose-950/70 px-2 py-0.5 rounded-full border border-rose-500/40 flex items-center gap-1">
+										<Heart class="w-2.5 h-2.5 fill-rose-400 text-rose-400" />
+										Liked Collection
 									</span>
 								{:else}
-									<span class="text-[9px] sm:text-[10px] font-medium text-neutral-400 bg-neutral-900/80 px-2 py-0.5 rounded-full border border-neutral-700/60 flex items-center gap-1">
-										<Lock class="w-2.5 h-2.5 sm:w-3 sm:h-3 text-neutral-400" />
-										Private
+									<span class="text-[9px] sm:text-[10px] font-bold uppercase tracking-widest text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-800/50">
+										Playlist
 									</span>
+
+									{#if selectedPlaylist.is_public}
+										<span class="text-[9px] sm:text-[10px] font-medium text-emerald-300 bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-600/50 flex items-center gap-1">
+											<Globe class="w-2.5 h-2.5 sm:w-3 sm:h-3 text-emerald-400" />
+											Public
+										</span>
+									{:else}
+										<span class="text-[9px] sm:text-[10px] font-medium text-neutral-400 bg-neutral-900/80 px-2 py-0.5 rounded-full border border-neutral-700/60 flex items-center gap-1">
+											<Lock class="w-2.5 h-2.5 sm:w-3 sm:h-3 text-neutral-400" />
+											Private
+										</span>
+									{/if}
 								{/if}
 							</div>
 
@@ -4769,33 +5053,35 @@
 									<span class="hidden sm:inline">Shuffle</span>
 								</button>
 
-								<!-- Edit Details Button -->
-								<button
-									type="button"
-									onclick={() => {
-										editPlaylistName = selectedPlaylist!.name;
-										editPlaylistComment = selectedPlaylist!.comment || '';
-										editPlaylistIsPublic = Boolean(selectedPlaylist!.is_public);
-										editPlaylistError = null;
-										showEditPlaylistModal = true;
-									}}
-									class="p-1 sm:p-1.5 rounded-xl bg-neutral-800/80 border border-neutral-700/70 text-neutral-300 hover:text-white hover:bg-neutral-700 text-xs font-semibold transition flex items-center gap-1"
-									title="Edit Playlist Details"
-								>
-									<Pencil class="w-3.5 h-3.5 text-neutral-300" />
-									<span class="hidden sm:inline">Edit</span>
-								</button>
+								{#if !selectedPlaylist.is_liked_playlist}
+									<!-- Edit Details Button -->
+									<button
+										type="button"
+										onclick={() => {
+											editPlaylistName = selectedPlaylist!.name;
+											editPlaylistComment = selectedPlaylist!.comment || '';
+											editPlaylistIsPublic = Boolean(selectedPlaylist!.is_public);
+											editPlaylistError = null;
+											showEditPlaylistModal = true;
+										}}
+										class="p-1 sm:p-1.5 rounded-xl bg-neutral-800/80 border border-neutral-700/70 text-neutral-300 hover:text-white hover:bg-neutral-700 text-xs font-semibold transition flex items-center gap-1"
+										title="Edit Playlist Details"
+									>
+										<Pencil class="w-3.5 h-3.5 text-neutral-300" />
+										<span class="hidden sm:inline">Edit</span>
+									</button>
 
-								<!-- Delete Playlist Button -->
-								<button
-									type="button"
-									onclick={() => (showDeletePlaylistModal = true)}
-									class="p-1 sm:p-1.5 rounded-xl bg-rose-950/20 border border-rose-900/40 text-rose-300 hover:bg-rose-950/50 hover:text-rose-200 text-xs font-semibold transition flex items-center gap-1"
-									title="Delete Playlist"
-								>
-									<Trash2 class="w-3.5 h-3.5" />
-									<span class="hidden sm:inline">Delete</span>
-								</button>
+									<!-- Delete Playlist Button -->
+									<button
+										type="button"
+										onclick={() => (showDeletePlaylistModal = true)}
+										class="p-1 sm:p-1.5 rounded-xl bg-rose-950/20 border border-rose-900/40 text-rose-300 hover:bg-rose-950/50 hover:text-rose-200 text-xs font-semibold transition flex items-center gap-1"
+										title="Delete Playlist"
+									>
+										<Trash2 class="w-3.5 h-3.5" />
+										<span class="hidden sm:inline">Delete</span>
+									</button>
+								{/if}
 
 								<!-- Download Playlist Offline -->
 								<button
@@ -4973,8 +5259,21 @@
 											{formatDurationMs(track.duration_ms)}
 										</td>
 
-										<!-- Reorder & Remove Actions -->
-										<td class="text-right pr-3">
+										<!-- Like, Reorder & Remove Actions -->
+										<td class="text-right pr-3 whitespace-nowrap">
+											<div class="inline-flex items-center gap-1">
+												<button
+													type="button"
+													onclick={(e) => toggleTrackLike(track, e)}
+													class="p-1 rounded transition cursor-pointer {isTrackLiked(track.id)
+														? 'text-rose-400 hover:text-rose-300 hover:bg-rose-950/40'
+														: 'text-neutral-500 hover:text-rose-400 hover:bg-neutral-800 opacity-0 group-hover:opacity-100'}"
+													title={isTrackLiked(track.id) ? 'Remove from Liked' : 'Like song'}
+												>
+													<Heart class="w-3.5 h-3.5 {isTrackLiked(track.id) ? 'fill-rose-400' : ''}" />
+												</button>
+											</div>
+											{#if !selectedPlaylist.is_liked_playlist}
 											<div class="inline-flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
 												<!-- Move Up -->
 												<button
@@ -5120,6 +5419,7 @@
 													<Trash2 class="w-3.5 h-3.5" />
 												</button>
 											</div>
+											{/if}
 										</td>
 									</tr>
 								{/each}
@@ -5600,15 +5900,25 @@
 											{formatDurationMs(track.duration_ms)}
 										</td>
 
-										<!-- Action: Add to Playlist -->
-										<td class="text-center pr-3">
+										<!-- Action: Like & Add to Playlist -->
+										<td class="text-center pr-3 whitespace-nowrap">
+											<button
+												type="button"
+												onclick={(e) => toggleTrackLike(track, e)}
+												class="p-1 rounded transition cursor-pointer {isTrackLiked(track.id)
+													? 'text-rose-400 hover:text-rose-300 hover:bg-rose-950/40'
+													: 'text-neutral-500 hover:text-rose-400 hover:bg-neutral-800'}"
+												title={isTrackLiked(track.id) ? 'Remove from Liked' : 'Like song'}
+											>
+												<Heart class="w-3.5 h-3.5 {isTrackLiked(track.id) ? 'fill-rose-400' : ''}" />
+											</button>
 											<button
 												type="button"
 												onclick={(e) => {
 													e.stopPropagation();
 													openAddToPlaylist([track.id], track.title);
 												}}
-												class="p-1 rounded text-neutral-500 hover:text-emerald-400 hover:bg-neutral-800 transition cursor-pointer"
+												class="p-1 rounded text-neutral-500 hover:text-emerald-400 hover:bg-neutral-800 transition cursor-pointer ml-0.5"
 												title="Add to playlist"
 											>
 												<ListPlus class="w-3.5 h-3.5" />
@@ -5862,8 +6172,20 @@
 				</div>
 
 				<div class="min-w-0 flex-1">
-					<div class="text-xs font-bold text-white truncate group-hover:text-emerald-400 transition" title={player.currentTrack.title}>
-						{player.currentTrack.title}
+					<div class="flex items-center gap-1.5 min-w-0">
+						<div class="text-xs font-bold text-white truncate group-hover:text-emerald-400 transition flex-1 min-w-0" title={player.currentTrack.title}>
+							{player.currentTrack.title}
+						</div>
+						<button
+							type="button"
+							onclick={(e) => player.currentTrack && toggleTrackLike(player.currentTrack, e)}
+							class="p-1 rounded-md transition cursor-pointer shrink-0 {isTrackLiked(player.currentTrack.id)
+								? 'text-rose-400 hover:text-rose-300'
+								: 'text-neutral-500 hover:text-rose-400'}"
+							title={isTrackLiked(player.currentTrack.id) ? 'Remove from Liked' : 'Like song'}
+						>
+							<Heart class="w-3.5 h-3.5 {isTrackLiked(player.currentTrack.id) ? 'fill-rose-400' : ''}" />
+						</button>
 					</div>
 					<div class="text-[10px] text-neutral-400 truncate mt-0.5" title={player.currentTrack.artist || player.currentAlbum?.artist}>
 						{player.currentTrack.artist || player.currentAlbum?.artist || 'Unknown Artist'}
@@ -7013,6 +7335,18 @@
 					<button
 						type="button"
 						onclick={() => {
+							toggleTrackLike(ctx.track);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<Heart class="w-3.5 h-3.5 {isTrackLiked(ctx.track.id) ? 'fill-rose-400 text-rose-400' : 'text-rose-400'}" />
+						<span>{isTrackLiked(ctx.track.id) ? 'Remove from Liked' : 'Like Song'}</span>
+					</button>
+
+					<button
+						type="button"
+						onclick={() => {
 							openAddToPlaylist([ctx.track.id], ctx.track.title);
 							playerContextMenu = null;
 						}}
@@ -7063,7 +7397,7 @@
 						</button>
 					{/if}
 
-					{#if ctx.playlistContext}
+					{#if ctx.playlistContext && !ctx.playlistContext.playlist.is_liked_playlist}
 						<div class="border-t border-neutral-800 my-1"></div>
 						<button
 							type="button"
@@ -7169,6 +7503,20 @@
 						<ListPlus class="w-3.5 h-3.5 text-emerald-400" />
 						<span>Add to Queue</span>
 					</button>
+
+					{#if !isSingles && ctx.album.id > 0}
+						<button
+							type="button"
+							onclick={() => {
+								toggleAlbumLike(ctx.album);
+								playerContextMenu = null;
+							}}
+							class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+						>
+							<Heart class="w-3.5 h-3.5 {isAlbumLiked(ctx.album.id) ? 'fill-rose-400 text-rose-400' : 'text-rose-400'}" />
+							<span>{isAlbumLiked(ctx.album.id) ? 'Unlike Album' : 'Like Album'}</span>
+						</button>
+					{/if}
 
 					<button
 						type="button"
@@ -7437,37 +7785,39 @@
 						<span>Copy Playlist Link</span>
 					</button>
 
-					<div class="border-t border-neutral-800 my-1"></div>
+					{#if !ctx.playlist.is_liked_playlist}
+						<div class="border-t border-neutral-800 my-1"></div>
 
-					<button
-						type="button"
-						onclick={() => {
-							selectPlaylist(ctx.playlist);
-							editPlaylistName = ctx.playlist.name;
-							editPlaylistComment = ctx.playlist.comment || '';
-							editPlaylistIsPublic = Boolean(ctx.playlist.is_public);
-							editPlaylistError = null;
-							showEditPlaylistModal = true;
-							playerContextMenu = null;
-						}}
-						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
-					>
-						<Pencil class="w-3.5 h-3.5 text-neutral-300" />
-						<span>Edit Playlist</span>
-					</button>
+						<button
+							type="button"
+							onclick={() => {
+								selectPlaylist(ctx.playlist);
+								editPlaylistName = ctx.playlist.name;
+								editPlaylistComment = ctx.playlist.comment || '';
+								editPlaylistIsPublic = Boolean(ctx.playlist.is_public);
+								editPlaylistError = null;
+								showEditPlaylistModal = true;
+								playerContextMenu = null;
+							}}
+							class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+						>
+							<Pencil class="w-3.5 h-3.5 text-neutral-300" />
+							<span>Edit Playlist</span>
+						</button>
 
-					<button
-						type="button"
-						onclick={() => {
-							selectPlaylist(ctx.playlist);
-							showDeletePlaylistModal = true;
-							playerContextMenu = null;
-						}}
-						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-rose-950/50 text-rose-300 text-left transition cursor-pointer"
-					>
-						<Trash2 class="w-3.5 h-3.5" />
-						<span>Delete Playlist</span>
-					</button>
+						<button
+							type="button"
+							onclick={() => {
+								selectPlaylist(ctx.playlist);
+								showDeletePlaylistModal = true;
+								playerContextMenu = null;
+							}}
+							class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-rose-950/50 text-rose-300 text-left transition cursor-pointer"
+						>
+							<Trash2 class="w-3.5 h-3.5" />
+							<span>Delete Playlist</span>
+						</button>
+					{/if}
 				{:else if ctx.kind === 'player'}
 					<div class="px-2.5 py-1.5 border-b border-neutral-800 mb-1">
 						<div class="font-bold text-white truncate">
@@ -7562,6 +7912,32 @@
 
 						<div class="border-t border-neutral-800 my-1"></div>
 					{/if}
+
+					<button
+						type="button"
+						onclick={() => {
+							playWholeLibrary(false);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<Play class="w-3.5 h-3.5 text-emerald-400 fill-current" />
+						<span>Play Whole Library</span>
+					</button>
+
+					<button
+						type="button"
+						onclick={() => {
+							playWholeLibrary(true);
+							playerContextMenu = null;
+						}}
+						class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-neutral-800 text-left transition cursor-pointer"
+					>
+						<Shuffle class="w-3.5 h-3.5 text-emerald-400" />
+						<span>Shuffle Whole Library</span>
+					</button>
+
+					<div class="border-t border-neutral-800 my-1"></div>
 
 					<button
 						type="button"
