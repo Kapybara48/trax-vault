@@ -245,6 +245,8 @@ class GlobalPlayer {
 	private remoteRefServerMs = 0;
 	private isApplyingRemoteState = false;
 	private isLoadingAudioSrc = false;
+	private activeLoadSeq: number | null = null;
+	private suppressPauseUntilMs = 0;
 	private audioLoadSeq = 0;
 	private loadedAudioTrackId: number | null = null;
 	private endedAdvanceFallbackTimer: ReturnType<typeof setTimeout> | null = null;
@@ -488,13 +490,15 @@ class GlobalPlayer {
 		};
 
 		el.onpause = () => {
-			// When in Companion mode (localAudioEnabled === false), applying remote state,
-			// or swapping audio src during track transition, pausing the local <audio> element
-			// must NOT overwrite the room's isPlaying state.
+			// HTML5 <audio> dispatches `pause` asynchronously in a queued task when we call
+			// el.pause() or swap el.src. Never let those internal transition pauses overwrite
+			// the room's isPlaying state!
 			if (
 				!this.localAudioEnabled ||
 				this.isApplyingRemoteState ||
 				this.isLoadingAudioSrc ||
+				this.activeLoadSeq !== null ||
+				Date.now() < this.suppressPauseUntilMs ||
 				this.audioUnlockRequired
 			) {
 				return;
@@ -944,10 +948,14 @@ class GlobalPlayer {
 
 		if (needsSrcLoad) {
 			const seq = ++this.audioLoadSeq;
+			this.activeLoadSeq = seq;
 			this.loadedAudioTrackId = track.id;
 			this.clearAudioRetry();
 
-			// Pause any previous track immediately while swapping src so it cannot fire a stale onended
+			// Pause any previous track immediately while swapping src so it cannot fire a stale onended.
+			// Keep activeLoadSeq set across the async load + suppressPauseUntilMs so the browser's
+			// queued asynchronous `pause` event never resets this.isPlaying to false!
+			this.suppressPauseUntilMs = Date.now() + 600;
 			this.isLoadingAudioSrc = true;
 			try {
 				if (!this.audioEl.paused) {
@@ -963,14 +971,17 @@ class GlobalPlayer {
 					!this.localAudioEnabled ||
 					this.currentTrack?.id !== track.id
 				) {
+					if (this.activeLoadSeq === seq) this.activeLoadSeq = null;
 					return;
 				}
 				const el = this.audioEl;
+				const wantPlay = shouldPlay && this.isPlaying;
 				const liveTargetPos =
-					this.isPlaying && this.remoteRefServerMs > 0
+					wantPlay && this.remoteRefServerMs > 0
 						? this.computeExpectedRemotePositionSec()
 						: Math.max(0, targetPositionSec);
 
+				this.suppressPauseUntilMs = Date.now() + 500;
 				this.isLoadingAudioSrc = true;
 				try {
 					el.src = src;
@@ -999,14 +1010,16 @@ class GlobalPlayer {
 					this.isLoadingAudioSrc = false;
 				}
 
-				if (this.isPlaying) {
+				if (wantPlay) {
 					el.play()
 						.then(() => {
+							if (this.activeLoadSeq === seq) this.activeLoadSeq = null;
 							if (seq !== this.audioLoadSeq) return;
 							this.audioUnlockRequired = false;
 							this.isPlaying = true;
 						})
 						.catch((err: any) => {
+							if (this.activeLoadSeq === seq) this.activeLoadSeq = null;
 							if (seq !== this.audioLoadSeq) return;
 							if (err?.name === 'AbortError') return;
 							if (err?.name === 'NotAllowedError') {
@@ -1021,6 +1034,8 @@ class GlobalPlayer {
 								el.addEventListener('canplay', retryOnCanPlay, { once: true });
 							}
 						});
+				} else {
+					if (this.activeLoadSeq === seq) this.activeLoadSeq = null;
 				}
 			});
 			return;
@@ -1050,6 +1065,8 @@ class GlobalPlayer {
 					});
 			}
 		} else {
+			this.activeLoadSeq = null;
+			this.suppressPauseUntilMs = Date.now() + 300;
 			if (!this.audioEl.paused) {
 				this.audioEl.pause();
 			}
@@ -1743,8 +1760,10 @@ class GlobalPlayer {
 
 		if (this.audioEl && this.localAudioEnabled) {
 			const seq = ++this.audioLoadSeq;
+			this.activeLoadSeq = seq;
 			this.loadedAudioTrackId = track.id;
 
+			this.suppressPauseUntilMs = Date.now() + 600;
 			this.isLoadingAudioSrc = true;
 			try {
 				if (!this.audioEl.paused) {
@@ -1755,9 +1774,11 @@ class GlobalPlayer {
 
 			this.loadAudioSourceForTrack(track).then((src) => {
 				if (!this.audioEl || seq !== this.audioLoadSeq || this.currentTrack?.id !== track.id) {
+					if (this.activeLoadSeq === seq) this.activeLoadSeq = null;
 					return;
 				}
 				const el = this.audioEl;
+				this.suppressPauseUntilMs = Date.now() + 500;
 				this.isLoadingAudioSrc = true;
 				try {
 					if (initialStart > 0) {
@@ -1778,14 +1799,21 @@ class GlobalPlayer {
 					this.isLoadingAudioSrc = false;
 				}
 
+				if (!this.isPlaying) {
+					if (this.activeLoadSeq === seq) this.activeLoadSeq = null;
+					return;
+				}
+
 				el.play()
 					.then(() => {
+						if (this.activeLoadSeq === seq) this.activeLoadSeq = null;
 						if (seq !== this.audioLoadSeq) return;
 						this.audioUnlockRequired = false;
 						this.isPlaying = true;
 						this.updatePlaybackState('playing');
 					})
 					.catch((err: any) => {
+						if (this.activeLoadSeq === seq) this.activeLoadSeq = null;
 						if (seq !== this.audioLoadSeq) return;
 						if (err?.name === 'AbortError') return;
 						console.warn('Playback error:', err);
@@ -1902,6 +1930,8 @@ class GlobalPlayer {
 	pause() {
 		this.clearEndedAdvanceFallback();
 		this.clearAudioRetry();
+		this.activeLoadSeq = null;
+		this.suppressPauseUntilMs = Date.now() + 250;
 		if (this.audioEl && !this.audioEl.paused) {
 			this.audioEl.pause();
 		}
