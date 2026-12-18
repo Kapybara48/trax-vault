@@ -135,7 +135,7 @@
 						type="range"
 						min="0"
 						max={player.duration || 100}
-						step="0.1"
+						step="0.01"
 						value={player.currentTime}
 						oninput={(e) => player.seekTo(parseFloat(e.currentTarget.value))}
 						style="--slider-progress: {player.duration > 0 ? Math.min(100, Math.max(0, (player.currentTime / player.duration) * 100)) : 0}%"
