@@ -1059,8 +1059,54 @@ export function reconcileScanAlbumsWithVault(albums: ScannedAlbum[]): void {
 			alb.existing_album_id = existingAlbumId;
 			if (alreadyInVault && existingAlbumId) {
 				const existingVaultTracks = db
-					.prepare(`SELECT file_path, title FROM tracks WHERE album_id = ?`)
-					.all(existingAlbumId) as Array<{ file_path: string | null; title: string }>;
+					.prepare(`SELECT id, file_path, title, is_missing FROM tracks WHERE album_id = ?`)
+					.all(existingAlbumId) as Array<{ id: number; file_path: string | null; title: string; is_missing: number }>;
+
+				// Auto-relink moved files when the album folder was renamed/moved outside Trax Vault
+				const relinkStmt = db.prepare(`UPDATE tracks SET file_path = ?, is_missing = 0 WHERE id = ?`);
+				const normTitleKey = (s: string) =>
+					(s || '').toLowerCase().replace(/[^a-z0-9\u00c0-\u024f]+/g, ' ').trim();
+
+				const movedCandidates = existingVaultTracks.filter((vt) => {
+					if (!vt.file_path) return true;
+					const resolved = resolveTrackFilePath(vt);
+					return !resolved || !fs.existsSync(resolved);
+				});
+
+				if (movedCandidates.length > 0) {
+					const usedVaultIds = new Set<number>();
+					for (const t of alb.tracks) {
+						if (!t.file_path || !fs.existsSync(t.file_path)) continue;
+						const tBase = path.basename(t.file_path).toLowerCase();
+						const tNorm = normTitleKey(t.title);
+						const match = movedCandidates.find((vt) => {
+							if (usedVaultIds.has(vt.id)) return false;
+							const vBase = vt.file_path ? path.basename(vt.file_path).toLowerCase() : '';
+							if (vBase && vBase === tBase) return true;
+							const vNorm = normTitleKey(vt.title);
+							return Boolean(vNorm && tNorm && vNorm === tNorm);
+						});
+						if (match) {
+							try {
+								relinkStmt.run(t.file_path, match.id);
+								match.file_path = t.file_path;
+								match.is_missing = 0;
+								usedVaultIds.add(match.id);
+							} catch {}
+						}
+					}
+					if (usedVaultIds.size > 0 && alb.folder_path) {
+						const localCover = findLocalCoverArt(alb.folder_path);
+						if (localCover) {
+							try {
+								db.prepare(
+									`UPDATE albums SET cover_url = ? WHERE id = ? AND (cover_url IS NULL OR cover_url LIKE '/api/library/cover%')`
+								).run(localCover, existingAlbumId);
+							} catch {}
+						}
+					}
+				}
+
 				const vaultFullPaths = new Set(
 					existingVaultTracks.map((vt) => (vt.file_path || '').toLowerCase()).filter(Boolean)
 				);

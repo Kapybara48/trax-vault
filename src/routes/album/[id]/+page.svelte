@@ -29,7 +29,9 @@
 		FileText,
 		Sparkles,
 		Upload,
-		CheckSquare
+		CheckSquare,
+		FolderInput,
+		Link2
 	} from '@lucide/svelte';
 	import LrcLibModal from '$lib/components/LrcLibModal.svelte';
 	import BatchLyricsModal from '$lib/components/BatchLyricsModal.svelte';
@@ -37,6 +39,7 @@
 	import MergeAlbumsModal from '$lib/components/MergeAlbumsModal.svelte';
 	import CoverCropModal from '$lib/components/CoverCropModal.svelte';
 	import YouTubeCoverPicker from '$lib/components/YouTubeCoverPicker.svelte';
+	import RelocateFolderModal from '$lib/components/RelocateFolderModal.svelte';
 	import CustomSelect from '$lib/components/CustomSelect.svelte';
 	import type { LrcLibCandidate } from '$lib/types/index.js';
 	import { goto, invalidateAll } from '$app/navigation';
@@ -53,6 +56,43 @@
 	let selectedTrackIds = $state<Set<number>>(new Set());
 	let lastSelectedTrackId = $state<number | null>(null);
 	let showBulkDeleteModal = $state(false);
+
+	// Relocate / Move Storage State
+	let showRelocateModal = $state(false);
+	let relocateInitialMode = $state<'move' | 'relink'>('move');
+	let relocateSubsetIds = $state<number[]>([]);
+	let isAutoFindingMoved = $state(false);
+	let relocateNotice = $state<string | null>(null);
+
+	function openRelocateModal(initialMode: 'move' | 'relink', subsetIds: number[] = []) {
+		relocateInitialMode = initialMode;
+		relocateSubsetIds = subsetIds;
+		showRelocateModal = true;
+	}
+
+	async function handleQuickAutoFindMoved() {
+		if (isAutoFindingMoved) return;
+		isAutoFindingMoved = true;
+		relocateNotice = null;
+		try {
+			const res = await fetch(`/api/albums/${album.id}/relocate`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ mode: 'auto_find' })
+			});
+			const json = await res.json();
+			if (!res.ok || json.error) {
+				relocateNotice = json.error || 'Could not auto-locate files. Use "Point to New Folder" instead.';
+				return;
+			}
+			relocateNotice = `Relinked ${json.relinkedCount} ${json.relinkedCount === 1 ? 'track' : 'tracks'}${json.detectedFolder ? ` in /music/${json.detectedFolder}` : ''}.`;
+			await invalidateAll();
+		} catch (err: any) {
+			relocateNotice = err?.message || 'Error searching for moved files';
+		} finally {
+			isAutoFindingMoved = false;
+		}
+	}
 	let bulkDeleteFromDisk = $state(false);
 	let isBulkDeleting = $state(false);
 	let bulkDeleteProgress = $state<{ done: number; total: number }>({ done: 0, total: 0 });
@@ -595,6 +635,13 @@
 							"{album.notes}"
 						</p>
 					{/if}
+
+					{#if data.currentFolderRelative}
+						<div class="mt-2.5 inline-flex items-center gap-1.5 rounded-lg bg-neutral-950/70 border border-neutral-800/80 px-2.5 py-1 text-[11px] font-mono text-neutral-400 max-w-full">
+							<FolderInput class="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+							<span class="truncate">/music/{data.currentFolderRelative}</span>
+						</div>
+					{/if}
 				</div>
 
 				<!-- Issue Badges & Stats Bar -->
@@ -701,6 +748,18 @@
 					<Mic2 class="h-3.5 w-3.5 text-teal-400" />
 					<span>Download Lyrics</span>
 				</button>
+
+				{#if isAdmin}
+					<button
+						type="button"
+						onclick={() => openRelocateModal(data.missingFileCount > 0 ? 'relink' : 'move')}
+						class="flex items-center gap-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 border border-neutral-700 px-3.5 py-2 text-xs font-semibold transition cursor-pointer"
+						title="Move files to another folder or point Trax Vault to a moved folder"
+					>
+						<FolderInput class="h-3.5 w-3.5 text-emerald-400" />
+						<span>Move / Relocate</span>
+					</button>
+				{/if}
 			</div>
 
 			<div class="flex items-center gap-3">
@@ -805,6 +864,48 @@
 		</div>
 
 		<!-- Bulk Selection Action Bar -->
+		{#if isAdmin && (data.missingFileCount > 0 || relocateNotice)}
+			<div class="mb-4 rounded-2xl border {data.missingFileCount > 0 ? 'border-amber-500/50 bg-amber-950/30' : 'border-emerald-500/40 bg-emerald-950/25'} px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+				<div class="flex items-start gap-2.5 min-w-0">
+					<AlertTriangle class="h-4 w-4 {data.missingFileCount > 0 ? 'text-amber-400' : 'text-emerald-400'} shrink-0 mt-0.5" />
+					<div class="min-w-0">
+						{#if data.missingFileCount > 0}
+							<div class="font-bold text-amber-200">
+								{data.missingFileCount} {data.missingFileCount === 1 ? 'track was' : 'tracks were'} not found at the saved folder path
+							</div>
+							<div class="text-[11px] text-amber-300/80 mt-0.5">
+								Did you move or rename this folder? Auto-find it or point Trax Vault to the new location without losing playlists, likes, or play counts.
+							</div>
+						{/if}
+						{#if relocateNotice}
+							<div class="text-[11px] font-medium text-emerald-300 mt-1">{relocateNotice}</div>
+						{/if}
+					</div>
+				</div>
+				{#if data.missingFileCount > 0}
+					<div class="flex items-center gap-2 shrink-0">
+						<button
+							type="button"
+							disabled={isAutoFindingMoved}
+							onclick={handleQuickAutoFindMoved}
+							class="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold px-3 py-1.5 transition cursor-pointer disabled:opacity-50"
+						>
+							<Sparkles class="h-3.5 w-3.5" />
+							<span>{isAutoFindingMoved ? 'Searching...' : 'Auto-Find Files'}</span>
+						</button>
+						<button
+							type="button"
+							onclick={() => openRelocateModal('relink')}
+							class="inline-flex items-center gap-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-amber-500/40 text-amber-200 font-semibold px-3 py-1.5 transition cursor-pointer"
+						>
+							<Link2 class="h-3.5 w-3.5" />
+							<span>Point to New Folder</span>
+						</button>
+					</div>
+				{/if}
+			</div>
+		{/if}
+
 		{#if selectMode}
 			<div class="mb-3 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-emerald-500/40 bg-emerald-950/30 px-4 py-2.5 text-xs">
 				<div class="flex items-center gap-3">
@@ -825,6 +926,15 @@
 				</div>
 
 				<div class="flex items-center gap-2">
+					<button
+						type="button"
+						disabled={selectedTrackIds.size === 0}
+						onclick={() => openRelocateModal('move', Array.from(selectedTrackIds))}
+						class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:pointer-events-none px-3 py-1.5 font-semibold text-white shadow-sm transition cursor-pointer"
+					>
+						<FolderInput class="h-3.5 w-3.5" />
+						<span>Move Selected ({selectedTrackIds.size})</span>
+					</button>
 					<button
 						type="button"
 						disabled={selectedTrackIds.size === 0}
@@ -1473,3 +1583,19 @@
 		</div>
 	</div>
 {/if}
+
+<RelocateFolderModal
+	open={showRelocateModal}
+	albumId={album.id}
+	albumTitle={album.title}
+	currentFolderRelative={data.currentFolderRelative || ''}
+	initialMode={relocateInitialMode}
+	selectedTrackIds={relocateSubsetIds}
+	onClose={() => (showRelocateModal = false)}
+	onSuccess={async (msg) => {
+		relocateNotice = msg;
+		selectMode = false;
+		selectedTrackIds = new Set();
+		await invalidateAll();
+	}}
+/>
