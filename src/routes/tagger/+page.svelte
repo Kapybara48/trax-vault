@@ -56,11 +56,42 @@
 
 	let { data }: { data: PageData } = $props();
 
-	// Mode: 'albums' (database vault albums) or 'folders' (scanned library folders on disk)
-	let taggerMode = $state<'albums' | 'folders'>(data.initialFolderPath ? 'folders' : 'albums');
+	function isAlbumSingles(a: Album | null | undefined): boolean {
+		if (!a) return false;
+		return a.is_singles_container === 1 || String(a.title || '').trim().toLowerCase() === 'singles';
+	}
+
+	function isFolderSingles(f: ScannedFolderItem | null | undefined): boolean {
+		if (!f) return false;
+		const t = String(f.title || '').trim().toLowerCase();
+		const parts = String(f.folder_path || '').replace(/\\/g, '/').split('/').filter(Boolean);
+		const lastSeg = (parts[parts.length - 1] || '').trim().toLowerCase();
+		return t === 'singles' || lastSeg === 'singles';
+	}
+
+	function getFolderDisplayArtist(f: ScannedFolderItem): string {
+		const artist = String(f.artist || '').trim();
+		if (artist && !/^(unknown(\s+artist)?|various(\s+artists)?)$/i.test(artist)) {
+			return artist;
+		}
+		const parts = String(f.folder_path || '').replace(/\\/g, '/').split('/').filter(Boolean);
+		if (parts.length >= 2 && parts[parts.length - 1].toLowerCase() === 'singles') {
+			return parts[parts.length - 2];
+		}
+		return artist || 'Unknown Artist';
+	}
 
 	// Library albums list
 	let albums = $state<Album[]>([...(data.albums || [])]);
+
+	const initialAlbumObj = data.initialAlbumId ? albums.find((a) => a.id === data.initialAlbumId) : null;
+	const initialIsSingles = initialAlbumObj ? isAlbumSingles(initialAlbumObj) : false;
+
+	// Sidebar tab ('albums' | 'singles' | 'folders') and underlying taggerMode ('albums' | 'folders')
+	let sidebarTab = $state<'albums' | 'singles' | 'folders'>(
+		data.initialFolderPath ? 'folders' : initialIsSingles ? 'singles' : 'albums'
+	);
+	let taggerMode = $state<'albums' | 'folders'>(data.initialFolderPath ? 'folders' : 'albums');
 
 	function deduplicateFoldersList(items: ScannedFolderItem[]): ScannedFolderItem[] {
 		const map = new Map<string, ScannedFolderItem>();
@@ -108,10 +139,12 @@
 
 	// Sidebar filter state for folders
 	let folderSearch = $state('');
-	let folderFilter = $state<'all' | 'unimported' | 'in_vault'>('all');
+	let folderFilter = $state<'all' | 'unimported' | 'in_vault' | 'singles'>('all');
 
 	// Active Album State
-	let selectedAlbumId = $state<number | null>(data.initialAlbumId || (albums.length > 0 ? albums[0].id : null));
+	let selectedAlbumId = $state<number | null>(
+		data.initialAlbumId || (albums.find((a) => !isAlbumSingles(a))?.id ?? albums[0]?.id ?? null)
+	);
 	let selectedAlbum = $derived(albums.find((a) => a.id === selectedAlbumId) || null);
 
 	// Active Folder State
@@ -160,7 +193,7 @@
 
 	// Wizard Step: 1 = Select Album & MusicBrainz Release, 2 = Full-Screen Song Connector
 	let taggerStep = $state<1 | 2>(1);
-	let singlesTaggerMode = $state(false);
+	let singlesTaggerMode = $state(initialIsSingles);
 
 	// Toggle full cover comparison & candidate grid details in Step 1
 	let showReleaseDetails = $state(true);
@@ -341,9 +374,17 @@
 		return { currentName, targetName, willRename };
 	}
 
-	// Filtered Library Albums
+	// Split regular albums vs Singles containers
+	const regularAlbums = $derived(albums.filter((a) => !isAlbumSingles(a)));
+	const singlesAlbums = $derived(
+		albums
+			.filter((a) => isAlbumSingles(a))
+			.sort((a, b) => String(a.artist || '').localeCompare(String(b.artist || '')))
+	);
+
+	// Filtered Library Albums (non-singles)
 	const filteredAlbums = $derived(
-		albums.filter((a) => {
+		regularAlbums.filter((a) => {
 			const q = sidebarSearch.trim().toLowerCase();
 			const matchesText =
 				!q ||
@@ -365,14 +406,40 @@
 		})
 	);
 
+	// Filtered Singles Containers (searchable by artist)
+	const filteredSingles = $derived(
+		singlesAlbums.filter((a) => {
+			const q = sidebarSearch.trim().toLowerCase();
+			const matchesText =
+				!q ||
+				String(a.artist || '').toLowerCase().includes(q) ||
+				String(a.title || '').toLowerCase().includes(q);
+
+			if (!matchesText) return false;
+
+			if (sidebarFilter === 'unverified') {
+				return (a.checked_count || 0) < (a.track_count || 1);
+			}
+			if (sidebarFilter === 'needs_attention') {
+				return (a.bad_quality_count || 0) > 0 || (a.censored_count || 0) > 0 || (a.missing_lyrics_count || 0) > 0;
+			}
+			if (sidebarFilter === 'lossy') {
+				return (a.bad_quality_count || 0) > 0;
+			}
+			return true;
+		})
+	);
+
 	// Filtered Scanned Folders
 	const filteredFolders = $derived(
 		folders.filter((f) => {
 			const q = folderSearch.trim().toLowerCase();
+			const displayArtist = getFolderDisplayArtist(f);
 			const matchesText =
 				!q ||
 				String(f.title || '').toLowerCase().includes(q) ||
 				String(f.artist || '').toLowerCase().includes(q) ||
+				displayArtist.toLowerCase().includes(q) ||
 				String(f.folder_path || '').toLowerCase().includes(q);
 
 			if (!matchesText) return false;
@@ -382,6 +449,9 @@
 			}
 			if (folderFilter === 'in_vault') {
 				return f.already_in_vault;
+			}
+			if (folderFilter === 'singles') {
+				return isFolderSingles(f);
 			}
 			return true;
 		})
@@ -1945,28 +2015,50 @@
 		<!-- Left Pane: Mode Switcher & Item List (col-span-3 when open) -->
 		{#if showLibrarySidebar}
 			<div class="lg:col-span-3 min-w-0 h-full min-h-0 flex flex-col rounded-3xl border border-neutral-800 bg-neutral-900/50 p-4 backdrop-blur-xl shadow-xl gap-3 overflow-hidden animate-in fade-in duration-200">
-			<!-- Mode Switcher Tabs: Vault Albums vs Scanned Folders -->
-			<div class="grid grid-cols-2 p-1 rounded-2xl bg-neutral-950 border border-neutral-800/90 shadow-inner">
+			<!-- Mode Switcher Tabs: Albums | Singles | Folders -->
+			<div class="grid grid-cols-3 p-1 rounded-2xl bg-neutral-950 border border-neutral-800/90 shadow-inner gap-0.5">
 				<button
 					type="button"
 					onclick={() => {
+						sidebarTab = 'albums';
 						taggerMode = 'albums';
-						if (!selectedAlbumId && albums.length > 0) {
-							selectedAlbumId = albums[0].id;
+						singlesTaggerMode = false;
+						if (!selectedAlbum || isAlbumSingles(selectedAlbum)) {
+							selectedAlbumId = regularAlbums[0]?.id ?? null;
 						}
 					}}
-					class="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer {taggerMode === 'albums' ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30' : 'text-neutral-400 hover:text-white'}"
+					class="flex items-center justify-center gap-1 py-2 px-2 rounded-xl text-[11px] font-bold transition cursor-pointer {sidebarTab === 'albums' ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30' : 'text-neutral-400 hover:text-white'}"
 				>
-					<Disc3 class="h-3.5 w-3.5" />
-					<span>Vault Albums</span>
-					<span class="text-[10px] px-1.5 py-0.2 rounded-full {taggerMode === 'albums' ? 'bg-emerald-700 text-white' : 'bg-neutral-800 text-neutral-400'}">
-						{albums.length}
+					<Disc3 class="h-3.5 w-3.5 shrink-0" />
+					<span class="truncate">Albums</span>
+					<span class="text-[10px] px-1.5 py-0.2 rounded-full {sidebarTab === 'albums' ? 'bg-emerald-700 text-white' : 'bg-neutral-800 text-neutral-400'}">
+						{regularAlbums.length}
 					</span>
 				</button>
 
 				<button
 					type="button"
 					onclick={() => {
+						sidebarTab = 'singles';
+						taggerMode = 'albums';
+						singlesTaggerMode = true;
+						if (!selectedAlbum || !isAlbumSingles(selectedAlbum)) {
+							selectedAlbumId = singlesAlbums[0]?.id ?? null;
+						}
+					}}
+					class="flex items-center justify-center gap-1 py-2 px-2 rounded-xl text-[11px] font-bold transition cursor-pointer {sidebarTab === 'singles' ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30' : 'text-neutral-400 hover:text-white'}"
+				>
+					<Sparkles class="h-3.5 w-3.5 shrink-0" />
+					<span class="truncate">Singles</span>
+					<span class="text-[10px] px-1.5 py-0.2 rounded-full {sidebarTab === 'singles' ? 'bg-emerald-700 text-white' : 'bg-neutral-800 text-neutral-400'}">
+						{singlesAlbums.length}
+					</span>
+				</button>
+
+				<button
+					type="button"
+					onclick={() => {
+						sidebarTab = 'folders';
 						taggerMode = 'folders';
 						if (folders.length === 0) {
 							refreshFolders(false);
@@ -1974,25 +2066,25 @@
 							selectedFolderPath = folders[0].folder_path;
 						}
 					}}
-					class="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer {taggerMode === 'folders' ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30' : 'text-neutral-400 hover:text-white'}"
+					class="flex items-center justify-center gap-1 py-2 px-2 rounded-xl text-[11px] font-bold transition cursor-pointer {sidebarTab === 'folders' ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30' : 'text-neutral-400 hover:text-white'}"
 				>
-					<FolderSync class="h-3.5 w-3.5" />
-					<span>Scanned Folders</span>
-					<span class="text-[10px] px-1.5 py-0.2 rounded-full {taggerMode === 'folders' ? 'bg-emerald-700 text-white' : 'bg-neutral-800 text-neutral-400'}">
+					<FolderSync class="h-3.5 w-3.5 shrink-0" />
+					<span class="truncate">Folders</span>
+					<span class="text-[10px] px-1.5 py-0.2 rounded-full {sidebarTab === 'folders' ? 'bg-emerald-700 text-white' : 'bg-neutral-800 text-neutral-400'}">
 						{folders.length}
 					</span>
 				</button>
 			</div>
 
 			<!-- Search & Filter Controls based on Mode -->
-			{#if taggerMode === 'albums'}
+			{#if sidebarTab === 'albums' || sidebarTab === 'singles'}
 				<div class="space-y-2">
 					<div class="relative">
 						<Search class="absolute left-3 top-2.5 h-3.5 w-3.5 text-neutral-500" />
 						<input
 							type="text"
 							bind:value={sidebarSearch}
-							placeholder="Search artist or album..."
+							placeholder={sidebarTab === 'singles' ? 'Search singles by artist...' : 'Search artist or album...'}
 							class="w-full rounded-xl border border-neutral-700 bg-neutral-950 pl-9 pr-3 py-2 text-xs text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
 						/>
 					</div>
@@ -2001,66 +2093,113 @@
 						<button
 							type="button"
 							onclick={() => (sidebarFilter = 'all')}
-							class="px-2.5 py-1 rounded-lg border transition whitespace-nowrap {sidebarFilter === 'all' ? 'bg-emerald-950/80 border-emerald-600 text-emerald-300 font-bold' : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'}"
+							class="px-2.5 py-1 rounded-lg border transition whitespace-nowrap cursor-pointer {sidebarFilter === 'all' ? 'bg-emerald-950/80 border-emerald-600 text-emerald-300 font-bold' : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'}"
 						>
 							All
 						</button>
 						<button
 							type="button"
 							onclick={() => (sidebarFilter = 'needs_attention')}
-							class="px-2.5 py-1 rounded-lg border transition whitespace-nowrap {sidebarFilter === 'needs_attention' ? 'bg-emerald-950/80 border-emerald-600 text-emerald-300 font-bold' : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'}"
+							class="px-2.5 py-1 rounded-lg border transition whitespace-nowrap cursor-pointer {sidebarFilter === 'needs_attention' ? 'bg-emerald-950/80 border-emerald-600 text-emerald-300 font-bold' : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'}"
 						>
 							Has Issues
 						</button>
 					</div>
 				</div>
 
-				<!-- Album Cards List -->
+				<!-- Album or Singles Cards List -->
 				<div class="space-y-1.5 flex-1 min-h-0 overflow-y-auto pr-1">
-					{#each filteredAlbums as alb (alb.id)}
-						<button
-							type="button"
-							onclick={() => {
-								selectedAlbumId = alb.id;
-							}}
-							class="w-full text-left p-2.5 rounded-2xl border transition flex items-center gap-3 cursor-pointer {selectedAlbumId === alb.id ? 'bg-emerald-950/60 border-emerald-500/70 shadow-md shadow-emerald-950/50' : 'bg-neutral-950/40 border-neutral-800/70 hover:bg-neutral-800/40 hover:border-neutral-700'}"
-						>
-							<!-- Album Cover Thumbnail -->
-							<div class="h-11 w-11 shrink-0 rounded-xl overflow-hidden bg-neutral-900 border border-neutral-800 relative">
-								{#if alb.cover_url}
-									<img src={alb.cover_url} alt={alb.title} class="h-full w-full object-cover" />
-								{:else}
-									<div class="h-full w-full flex items-center justify-center text-neutral-600">
-										<Music class="h-4 w-4" />
-									</div>
-								{/if}
-							</div>
-
-							<div class="min-w-0 flex-1">
-								<h3 class="text-xs font-bold text-white truncate {selectedAlbumId === alb.id ? 'text-emerald-300' : ''}">
-									{alb.title}
-								</h3>
-								<p class="text-[11px] text-neutral-400 truncate">
-									{alb.artist}
-								</p>
-								<div class="flex items-center gap-2 mt-0.5 text-[10px] text-neutral-500">
-									<span>{alb.track_count || 0} tracks</span>
-									{#if alb.release_year}
-										<span>• {alb.release_year}</span>
-									{/if}
-									{#if alb.checked_count === alb.track_count && (alb.track_count || 0) > 0}
-										<span class="text-emerald-400 font-semibold">• Verified</span>
+					{#if sidebarTab === 'singles'}
+						{#each filteredSingles as alb (alb.id)}
+							<button
+								type="button"
+								onclick={() => {
+									selectedAlbumId = alb.id;
+									singlesTaggerMode = true;
+								}}
+								class="w-full text-left p-2.5 rounded-2xl border transition flex items-center gap-3 cursor-pointer {selectedAlbumId === alb.id ? 'bg-emerald-950/60 border-emerald-500/70 shadow-md shadow-emerald-950/50' : 'bg-neutral-950/40 border-neutral-800/70 hover:bg-neutral-800/40 hover:border-neutral-700'}"
+							>
+								<div class="h-11 w-11 shrink-0 rounded-xl overflow-hidden bg-neutral-900 border border-neutral-800 relative">
+									{#if alb.cover_url}
+										<img src={alb.cover_url} alt={alb.artist} class="h-full w-full object-cover" />
+									{:else}
+										<div class="h-full w-full flex items-center justify-center text-emerald-400/70">
+											<Sparkles class="h-4 w-4" />
+										</div>
 									{/if}
 								</div>
-							</div>
 
-							<ChevronRight class="h-4 w-4 shrink-0 text-neutral-600 {selectedAlbumId === alb.id ? 'text-emerald-400' : ''}" />
-						</button>
+								<div class="min-w-0 flex-1">
+									<div class="flex items-center gap-1.5">
+										<h3 class="text-xs font-bold text-white truncate {selectedAlbumId === alb.id ? 'text-emerald-300' : ''}">
+											{alb.artist || 'Unknown Artist'}
+										</h3>
+										<span class="rounded bg-emerald-950/80 border border-emerald-600/40 px-1.5 py-0.2 text-[9px] font-bold text-emerald-400 shrink-0">
+											Singles
+										</span>
+									</div>
+									<div class="flex items-center gap-2 mt-1 text-[10px] text-neutral-400">
+										<span>{alb.track_count || 0} {alb.track_count === 1 ? 'single' : 'singles'}</span>
+										{#if alb.checked_count === alb.track_count && (alb.track_count || 0) > 0}
+											<span class="text-emerald-400 font-semibold">• Verified</span>
+										{/if}
+									</div>
+								</div>
+
+								<ChevronRight class="h-4 w-4 shrink-0 text-neutral-600 {selectedAlbumId === alb.id ? 'text-emerald-400' : ''}" />
+							</button>
+						{:else}
+							<div class="py-8 text-center text-xs text-neutral-500">
+								No artist singles match your search.
+							</div>
+						{/each}
 					{:else}
-						<div class="py-8 text-center text-xs text-neutral-500">
-							No albums match your filter.
-						</div>
-					{/each}
+						{#each filteredAlbums as alb (alb.id)}
+							<button
+								type="button"
+								onclick={() => {
+									selectedAlbumId = alb.id;
+									singlesTaggerMode = false;
+								}}
+								class="w-full text-left p-2.5 rounded-2xl border transition flex items-center gap-3 cursor-pointer {selectedAlbumId === alb.id ? 'bg-emerald-950/60 border-emerald-500/70 shadow-md shadow-emerald-950/50' : 'bg-neutral-950/40 border-neutral-800/70 hover:bg-neutral-800/40 hover:border-neutral-700'}"
+							>
+								<!-- Album Cover Thumbnail -->
+								<div class="h-11 w-11 shrink-0 rounded-xl overflow-hidden bg-neutral-900 border border-neutral-800 relative">
+									{#if alb.cover_url}
+										<img src={alb.cover_url} alt={alb.title} class="h-full w-full object-cover" />
+									{:else}
+										<div class="h-full w-full flex items-center justify-center text-neutral-600">
+											<Music class="h-4 w-4" />
+										</div>
+									{/if}
+								</div>
+
+								<div class="min-w-0 flex-1">
+									<h3 class="text-xs font-bold text-white truncate {selectedAlbumId === alb.id ? 'text-emerald-300' : ''}">
+										{alb.title}
+									</h3>
+									<p class="text-[11px] text-neutral-400 truncate">
+										{alb.artist}
+									</p>
+									<div class="flex items-center gap-2 mt-0.5 text-[10px] text-neutral-500">
+										<span>{alb.track_count || 0} tracks</span>
+										{#if alb.release_year}
+											<span>• {alb.release_year}</span>
+										{/if}
+										{#if alb.checked_count === alb.track_count && (alb.track_count || 0) > 0}
+											<span class="text-emerald-400 font-semibold">• Verified</span>
+										{/if}
+									</div>
+								</div>
+
+								<ChevronRight class="h-4 w-4 shrink-0 text-neutral-600 {selectedAlbumId === alb.id ? 'text-emerald-400' : ''}" />
+							</button>
+						{:else}
+							<div class="py-8 text-center text-xs text-neutral-500">
+								No albums match your filter.
+							</div>
+						{/each}
+					{/if}
 				</div>
 			{:else}
 				<!-- Folders Mode Search & Filter -->
@@ -2071,7 +2210,7 @@
 							<input
 								type="text"
 								bind:value={folderSearch}
-								placeholder="Search scanned folder or artist..."
+								placeholder="Search folder, artist, or path..."
 								class="w-full rounded-xl border border-neutral-700 bg-neutral-950 pl-9 pr-3 py-2 text-xs text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
 							/>
 						</div>
@@ -2090,21 +2229,28 @@
 						<button
 							type="button"
 							onclick={() => (folderFilter = 'all')}
-							class="px-2.5 py-1 rounded-lg border transition whitespace-nowrap {folderFilter === 'all' ? 'bg-emerald-950/80 border-emerald-600 text-emerald-300 font-bold' : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'}"
+							class="px-2.5 py-1 rounded-lg border transition whitespace-nowrap cursor-pointer {folderFilter === 'all' ? 'bg-emerald-950/80 border-emerald-600 text-emerald-300 font-bold' : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'}"
 						>
-							All Folders
+							All
+						</button>
+						<button
+							type="button"
+							onclick={() => (folderFilter = 'singles')}
+							class="px-2.5 py-1 rounded-lg border transition whitespace-nowrap cursor-pointer {folderFilter === 'singles' ? 'bg-emerald-950/80 border-emerald-600 text-emerald-300 font-bold' : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'}"
+						>
+							Singles
 						</button>
 						<button
 							type="button"
 							onclick={() => (folderFilter = 'unimported')}
-							class="px-2.5 py-1 rounded-lg border transition whitespace-nowrap {folderFilter === 'unimported' ? 'bg-emerald-950/80 border-emerald-600 text-emerald-300 font-bold' : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'}"
+							class="px-2.5 py-1 rounded-lg border transition whitespace-nowrap cursor-pointer {folderFilter === 'unimported' ? 'bg-emerald-950/80 border-emerald-600 text-emerald-300 font-bold' : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'}"
 						>
-							Unimported Only
+							Unimported
 						</button>
 						<button
 							type="button"
 							onclick={() => (folderFilter = 'in_vault')}
-							class="px-2.5 py-1 rounded-lg border transition whitespace-nowrap {folderFilter === 'in_vault' ? 'bg-emerald-950/80 border-emerald-600 text-emerald-300 font-bold' : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'}"
+							class="px-2.5 py-1 rounded-lg border transition whitespace-nowrap cursor-pointer {folderFilter === 'in_vault' ? 'bg-emerald-950/80 border-emerald-600 text-emerald-300 font-bold' : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'}"
 						>
 							In Vault
 						</button>
@@ -2114,20 +2260,27 @@
 				<!-- Scanned Folder Cards List -->
 				<div class="space-y-1.5 flex-1 min-h-0 overflow-y-auto pr-1">
 					{#each filteredFolders as fld, idx (`${fld.folder_path}::${idx}`)}
+						{@const fldIsSingles = isFolderSingles(fld)}
+						{@const fldArtist = getFolderDisplayArtist(fld)}
 						<button
 							type="button"
 							onclick={() => {
 								selectedFolderPath = fld.folder_path;
+								singlesTaggerMode = fldIsSingles;
 							}}
 							class="w-full text-left p-2.5 rounded-2xl border transition flex items-center gap-3 cursor-pointer {selectedFolderPath === fld.folder_path ? 'bg-emerald-950/60 border-emerald-500/70 shadow-md shadow-emerald-950/50' : 'bg-neutral-950/40 border-neutral-800/70 hover:bg-neutral-800/40 hover:border-neutral-700'}"
 						>
 							<!-- Folder / Artwork Thumbnail -->
 							<div class="h-11 w-11 shrink-0 rounded-xl overflow-hidden bg-neutral-900 border border-neutral-800 relative">
 								{#if fld.cover_url}
-									<img src={fld.cover_url} alt={fld.title} class="h-full w-full object-cover" />
+									<img src={fld.cover_url} alt={fldIsSingles ? fldArtist : fld.title} class="h-full w-full object-cover" />
 								{:else}
-									<div class="h-full w-full flex items-center justify-center text-neutral-600">
-										<Folder class="h-4 w-4" />
+									<div class="h-full w-full flex items-center justify-center {fldIsSingles ? 'text-emerald-400/70' : 'text-neutral-600'}">
+										{#if fldIsSingles}
+											<Sparkles class="h-4 w-4" />
+										{:else}
+											<Folder class="h-4 w-4" />
+										{/if}
 									</div>
 								{/if}
 							</div>
@@ -2135,8 +2288,13 @@
 							<div class="min-w-0 flex-1">
 								<div class="flex items-center gap-1.5">
 									<h3 class="text-xs font-bold text-white truncate {selectedFolderPath === fld.folder_path ? 'text-emerald-300' : ''}">
-										{fld.title}
+										{fldIsSingles ? fldArtist : fld.title}
 									</h3>
+									{#if fldIsSingles}
+										<span class="rounded bg-emerald-950/80 border border-emerald-600/40 px-1.5 py-0.2 text-[9px] font-bold text-emerald-400 shrink-0">
+											Singles
+										</span>
+									{/if}
 									{#if fld.already_in_vault}
 										<span class="rounded bg-emerald-950/80 border border-emerald-600/50 px-1.5 py-0.2 text-[9px] font-bold text-emerald-400 shrink-0">
 											In Vault
@@ -2148,7 +2306,7 @@
 									{/if}
 								</div>
 								<p class="text-[11px] text-neutral-400 truncate">
-									{fld.artist}
+									{fldIsSingles ? 'Singles folder' : fldArtist}
 								</p>
 								<div class="flex items-center gap-2 mt-0.5 text-[10px] text-neutral-500">
 									<span>{fld.track_count || 0} songs</span>
