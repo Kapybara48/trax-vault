@@ -149,6 +149,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	});
 
 	const ffmpegPath = getFfmpegPath();
+	const archivePath = path.join(destDir, '.ytdlp-archive.txt');
 	const args = [
 		'-f',
 		'bestaudio/bestaudio*',
@@ -157,12 +158,20 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		'flac',
 		'--audio-quality',
 		'0',
+		'--continue',
+		'--no-overwrites',
+		'--download-archive',
+		archivePath,
+		'--retries',
+		'5',
+		'--fragment-retries',
+		'5',
 		'--embed-metadata',
 		'--add-metadata',
 		'--newline',
 		'--no-colors',
 		...(ffmpegPath ? ['--ffmpeg-location', ffmpegPath] : []),
-		mode === 'playlist' ? '--yes-playlist' : '--no-playlist',
+		...(mode === 'playlist' ? ['--yes-playlist', '--ignore-errors'] : ['--no-playlist']),
 		'-o',
 		path.join(destDir, outputPattern),
 		url
@@ -205,16 +214,18 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			});
 
 			child.on('close', (code) => {
+				try {
+					invalidateScanCache();
+				} catch {}
 				if (code === 0) {
-					try {
-						invalidateScanCache();
-					} catch {}
 					send('done', {
 						success: true,
 						destRelative: path.relative(canonicalMusicDir, destDir)
 					});
 				} else {
-					send('error', { error: `yt-dlp exited with code ${code}` });
+					send('error', {
+						error: `yt-dlp exited with code ${code}. Already downloaded tracks are saved — click Resume to continue where it left off.`
+					});
 				}
 				try {
 					controller.close();

@@ -139,6 +139,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	}
 
 	const ffmpegPath = getFfmpegPath();
+	const archivePath = path.join(destDir, '.ytdlp-archive.txt');
 	const args = [
 		'-f',
 		'bestaudio/bestaudio*',
@@ -147,6 +148,14 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		'flac',
 		'--audio-quality',
 		'0',
+		'--continue',
+		'--no-overwrites',
+		'--download-archive',
+		archivePath,
+		'--retries',
+		'5',
+		'--fragment-retries',
+		'5',
 		'--embed-metadata',
 		'--add-metadata',
 		'--postprocessor-args',

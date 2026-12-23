@@ -8,7 +8,8 @@
 		ListMusic,
 		Music,
 		CheckCircle2,
-		ArrowRight
+		ArrowRight,
+		RotateCcw
 	} from '@lucide/svelte';
 	import MusicFolderPicker from '$lib/components/MusicFolderPicker.svelte';
 	import CustomSelect from '$lib/components/CustomSelect.svelte';
@@ -81,16 +82,29 @@
 		return Array.from(new Set(lines)).slice(0, 50);
 	});
 
+	const batchPendingCount = $derived(
+		batchQueue.filter((q) => q.status === 'queued' || q.status === 'error').length
+	);
+	const batchHasDone = $derived(batchQueue.some((q) => q.status === 'done'));
+
 	async function startBatchSingles() {
 		const urls = parsedBatchUrls;
 		if (urls.length === 0 || batchRunning) return;
 		batchRunning = true;
 		batchStopRequested = false;
-		batchQueue = urls.map((u) => ({ url: u, status: 'queued' }));
+
+		// Preserve already-completed items so re-running resumes where it left off
+		const prevByUrl = new Map(batchQueue.map((item) => [item.url, item]));
+		batchQueue = urls.map((u) => {
+			const existing = prevByUrl.get(u);
+			if (existing && existing.status === 'done') return existing;
+			return { url: u, status: 'queued' };
+		});
 
 		for (let i = 0; i < batchQueue.length; i++) {
 			if (batchStopRequested) break;
-			batchQueue[i] = { ...batchQueue[i], status: 'downloading' };
+			if (batchQueue[i].status === 'done') continue;
+			batchQueue[i] = { ...batchQueue[i], status: 'downloading', error: undefined };
 			try {
 				const res = await fetch('/api/ytdlp/batch-single', {
 					method: 'POST',
@@ -554,6 +568,9 @@
 										{#if batchRunning}
 											<Loader2 class="w-3.5 h-3.5 animate-spin" />
 											<span>Downloading...</span>
+										{:else if batchHasDone && batchPendingCount > 0}
+											<RotateCcw class="w-3.5 h-3.5" />
+											<span>Resume Remaining ({batchPendingCount})</span>
 										{:else}
 											<Download class="w-3.5 h-3.5" />
 											<span>Download All ({parsedBatchUrls.length})</span>
@@ -693,8 +710,18 @@
 					{/if}
 
 					{#if downloadError}
-						<div class="rounded-xl bg-rose-950/60 border border-rose-500/40 px-3.5 py-2.5 text-xs text-rose-300">
-							{downloadError}
+						<div class="rounded-xl bg-rose-950/60 border border-rose-500/40 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-300">
+							<span class="flex-1 min-w-0">{downloadError}</span>
+							{#if !downloading}
+								<button
+									type="button"
+									onclick={startDownload}
+									class="inline-flex items-center gap-1.5 shrink-0 rounded-lg bg-rose-600/80 hover:bg-rose-500 px-3 py-1 text-xs font-bold text-white transition cursor-pointer"
+								>
+									<RotateCcw class="w-3 h-3" />
+									<span>Resume</span>
+								</button>
+							{/if}
 						</div>
 					{/if}
 
@@ -743,6 +770,9 @@
 								{#if downloading}
 									<Loader2 class="w-3.5 h-3.5 animate-spin" />
 									<span>Downloading Audio...</span>
+								{:else if downloadError}
+									<RotateCcw class="w-3.5 h-3.5" />
+									<span>Resume Download</span>
 								{:else}
 									<Download class="w-3.5 h-3.5" />
 									<span>Download FLAC</span>
