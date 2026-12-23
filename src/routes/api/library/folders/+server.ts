@@ -29,6 +29,59 @@ function resolveSafeSubdir(canonicalMusicDir: string, relPath: string): string |
 	return target;
 }
 
+function searchFoldersRecursive(
+	canonicalMusicDir: string,
+	query: string,
+	maxDepth = 5,
+	maxResults = 100
+): Array<{ name: string; path: string }> {
+	const tokens = query
+		.toLowerCase()
+		.split(/\s+/)
+		.map((t) => t.trim())
+		.filter(Boolean);
+	if (tokens.length === 0) return [];
+
+	const matches: Array<{ name: string; path: string; score: number }> = [];
+
+	function walk(dir: string, depth: number) {
+		if (depth > maxDepth || matches.length >= maxResults * 3) return;
+		let entries: fs.Dirent[];
+		try {
+			entries = fs.readdirSync(dir, { withFileTypes: true });
+		} catch {
+			return;
+		}
+		for (const entry of entries) {
+			if (entry.name.startsWith('.') || !entry.isDirectory()) continue;
+			const childAbs = path.join(dir, entry.name);
+			const childRel = path.relative(canonicalMusicDir, childAbs).replace(/\\/g, '/');
+			const relLower = childRel.toLowerCase();
+			const nameLower = entry.name.toLowerCase();
+
+			if (tokens.every((tok) => relLower.includes(tok))) {
+				let score = 0;
+				if (nameLower === tokens.join(' ')) score += 100;
+				else if (nameLower.startsWith(tokens[0])) score += 50;
+				else if (tokens.every((tok) => nameLower.includes(tok))) score += 30;
+				// Prefer shallower paths slightly when equally matched
+				score -= depth * 2;
+				matches.push({ name: entry.name, path: childRel, score });
+			}
+			walk(childAbs, depth + 1);
+		}
+	}
+
+	walk(canonicalMusicDir, 1);
+
+	matches.sort((a, b) => {
+		if (b.score !== a.score) return b.score - a.score;
+		return a.path.localeCompare(b.path, undefined, { sensitivity: 'base', numeric: true });
+	});
+
+	return matches.slice(0, maxResults).map(({ name, path: p }) => ({ name, path: p }));
+}
+
 export const GET: RequestHandler = async ({ url, locals }) => {
 	const user = locals.user;
 	if (!user) return json({ error: 'Unauthorized' }, { status: 401 });
@@ -38,6 +91,12 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 
 	try {
 		const canonicalMusicDir = resolveCanonicalMusicDir();
+		const searchParam = (url.searchParams.get('search') || '').trim();
+		if (searchParam) {
+			const folders = searchFoldersRecursive(canonicalMusicDir, searchParam);
+			return json({ search: searchParam, folders });
+		}
+
 		const relParam = url.searchParams.get('path') || '';
 		const targetDir = resolveSafeSubdir(canonicalMusicDir, relParam);
 

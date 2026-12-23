@@ -7,7 +7,9 @@
 		ArrowLeft,
 		Loader2,
 		Check,
-		Music
+		Music,
+		Search,
+		X
 	} from '@lucide/svelte';
 
 	interface Props {
@@ -27,6 +29,54 @@
 	let creatingFolder = $state(false);
 	let newFolderName = $state('');
 	let submittingFolder = $state(false);
+
+	let searchQuery = $state('');
+	let searching = $state(false);
+	let searchResults = $state<Array<{ name: string; path: string }>>([]);
+	let searchTimer: ReturnType<typeof setTimeout> | null = null;
+
+	const isSearching = $derived(searchQuery.trim().length > 0);
+	const displayedFolders = $derived.by(() => {
+		const q = searchQuery.trim().toLowerCase();
+		if (!q) return folders;
+		// While remote search is in-flight or returned results, merge local matches + remote results
+		if (searchResults.length > 0) return searchResults;
+		const tokens = q.split(/\s+/).filter(Boolean);
+		return folders.filter((f) => tokens.every((tok) => f.path.toLowerCase().includes(tok)));
+	});
+
+	function handleSearchInput() {
+		const q = searchQuery.trim();
+		if (searchTimer) clearTimeout(searchTimer);
+		if (!q) {
+			searchResults = [];
+			searching = false;
+			return;
+		}
+		searching = true;
+		searchTimer = setTimeout(async () => {
+			try {
+				const res = await fetch(`/api/library/folders?search=${encodeURIComponent(q)}`, {
+					cache: 'no-store'
+				});
+				const data = await res.json();
+				if (res.ok && searchQuery.trim() === q) {
+					searchResults = Array.isArray(data.folders) ? data.folders : [];
+				}
+			} catch {
+				// Fallback to local filtering already handled by displayedFolders
+			} finally {
+				if (searchQuery.trim() === q) searching = false;
+			}
+		}, 180);
+	}
+
+	function clearSearch() {
+		searchQuery = '';
+		searchResults = [];
+		searching = false;
+		if (searchTimer) clearTimeout(searchTimer);
+	}
 
 	const breadcrumbs = $derived.by(() => {
 		if (!currentPath) return [] as Array<{ label: string; path: string }>;
@@ -180,6 +230,31 @@
 		</div>
 	{/if}
 
+	<!-- Folder Search Bar -->
+	<div class="px-3 py-1.5 border-b border-neutral-800 bg-neutral-900/30 flex items-center gap-2">
+		<Search class="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+		<input
+			type="text"
+			bind:value={searchQuery}
+			oninput={handleSearchInput}
+			disabled={disabled}
+			placeholder="Search folders anywhere in /music (e.g. artist, album, singles)..."
+			class="flex-1 bg-transparent text-xs text-neutral-200 placeholder-neutral-500 focus:outline-none disabled:opacity-50"
+		/>
+		{#if searching}
+			<Loader2 class="w-3.5 h-3.5 animate-spin text-emerald-400 shrink-0" />
+		{:else if isSearching}
+			<button
+				type="button"
+				onclick={clearSearch}
+				class="p-0.5 rounded text-neutral-400 hover:text-white transition cursor-pointer shrink-0"
+				title="Clear search"
+			>
+				<X class="w-3.5 h-3.5" />
+			</button>
+		{/if}
+	</div>
+
 	<!-- Folder List -->
 	<div class="max-h-48 overflow-y-auto divide-y divide-neutral-800/50">
 		{#if error}
@@ -189,21 +264,33 @@
 				<Loader2 class="w-4 h-4 animate-spin text-emerald-400" />
 				<span>Loading folders...</span>
 			</div>
-		{:else if folders.length === 0}
+		{:else if displayedFolders.length === 0}
 			<div class="px-3 py-5 text-center text-xs text-neutral-500">
-				No subfolders here.{audioCount > 0 ? ` (${audioCount} audio files in this folder)` : ''}
+				{#if isSearching}
+					{searching ? 'Searching folders...' : `No folders matching "${searchQuery.trim()}".`}
+				{:else}
+					No subfolders here.{audioCount > 0 ? ` (${audioCount} audio files in this folder)` : ''}
+				{/if}
 			</div>
 		{:else}
-			{#each folders as folder}
+			{#each displayedFolders as folder}
 				<button
 					type="button"
 					disabled={disabled}
-					onclick={() => loadFolder(folder.path)}
+					onclick={() => {
+						clearSearch();
+						loadFolder(folder.path);
+					}}
 					class="w-full px-3 py-2 flex items-center justify-between gap-2 text-left text-xs hover:bg-neutral-800/50 transition cursor-pointer disabled:opacity-50"
 				>
 					<div class="flex items-center gap-2 min-w-0">
 						<Folder class="w-4 h-4 text-emerald-400/90 shrink-0" />
-						<span class="text-neutral-200 truncate">{folder.name}</span>
+						<div class="min-w-0">
+							<div class="text-neutral-200 truncate">{folder.name}</div>
+							{#if isSearching && folder.path !== folder.name}
+								<div class="text-[10px] font-mono text-neutral-500 truncate">/music/{folder.path}</div>
+							{/if}
+						</div>
 					</div>
 					<ChevronRight class="w-3.5 h-3.5 text-neutral-600 shrink-0" />
 				</button>
