@@ -1639,7 +1639,9 @@ class GlobalPlayer {
 
 		const title = this.currentTrack.title || 'Unknown Title';
 		const artist =
-			this.currentTrack.artist || (this.currentAlbum ? this.currentAlbum.artist : 'Unknown Artist');
+			this.currentTrack.artist ||
+			(this.currentTrack as any).album_artist ||
+			(this.currentAlbum ? this.currentAlbum.artist : 'Unknown Artist');
 		const album = this.currentAlbum ? this.currentAlbum.title : '';
 
 		let coverUrl = '';
@@ -1680,7 +1682,9 @@ class GlobalPlayer {
 		}
 
 		const artist =
-			this.currentTrack.artist || (this.currentAlbum ? this.currentAlbum.artist : 'Trax Vault');
+			this.currentTrack.artist ||
+			(this.currentTrack as any).album_artist ||
+			(this.currentAlbum ? this.currentAlbum.artist : 'Trax Vault');
 		const albumTitle = this.currentAlbum ? this.currentAlbum.title : 'Trax Vault';
 		const artworkUrl = this.currentCoverUrl;
 
@@ -1841,7 +1845,8 @@ class GlobalPlayer {
 		}
 
 		if (typeof document !== 'undefined') {
-			const artist = track.artist || (this.currentAlbum ? this.currentAlbum.artist : 'Trax Vault');
+			const artist =
+				track.artist || (track as any).album_artist || (this.currentAlbum ? this.currentAlbum.artist : 'Trax Vault');
 			document.title = `${track.title} • ${artist} | Trax Vault`;
 		}
 

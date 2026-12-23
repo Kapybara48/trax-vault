@@ -57,7 +57,7 @@
 					{player.currentTrack.title}
 				</a>
 				<div class="text-[11px] text-neutral-400 truncate">
-					{player.currentTrack.artist || player.currentAlbum?.artist || 'Trax Vault'}
+					{player.currentTrack.artist || (player.currentTrack as any).album_artist || player.currentAlbum?.artist || 'Trax Vault'}
 				</div>
 				<div class="hidden sm:flex items-center gap-1.5 mt-0.5">
 					{#if player.isCurrentTrackOffline}

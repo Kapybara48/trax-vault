@@ -1029,6 +1029,22 @@
 		}
 	}
 
+	// Fast lookup from album_id -> album.artist so queued/playlist tracks never inherit the currently playing album's artist
+	let albumArtistById = $derived(new Map(albums.map((a) => [a.id, a.artist])));
+
+	function getTrackArtist(track: Track | null | undefined, fallbackAlbum?: { artist?: string | null } | null): string {
+		if (!track) return fallbackAlbum?.artist || 'Unknown Artist';
+		const direct = (track.artist || '').trim();
+		if (direct) return direct;
+		const trackAlbumArtist = ((track as any).album_artist || '').trim();
+		if (trackAlbumArtist) return trackAlbumArtist;
+		if (track.album_id) {
+			const mapped = (albumArtistById.get(track.album_id) || '').trim();
+			if (mapped) return mapped;
+		}
+		return fallbackAlbum?.artist || 'Unknown Artist';
+	}
+
 	// User-selected Queue items (the single manual queue, draggable & reorderable)
 	let filteredUserQueueItems = $derived.by(() => {
 		const start = player.queueIndex + 1;
@@ -1042,8 +1058,7 @@
 		return items.filter(
 			({ track: tr }) =>
 				tr.title.toLowerCase().includes(q) ||
-				(tr.artist && tr.artist.toLowerCase().includes(q)) ||
-				(player.currentAlbum?.artist && player.currentAlbum.artist.toLowerCase().includes(q))
+				getTrackArtist(tr).toLowerCase().includes(q)
 		);
 	});
 
@@ -2400,14 +2415,15 @@
 								<button
 									type="button"
 									onclick={() => {
-										if (player.currentTrack?.artist || player.currentAlbum?.artist) {
-											selectArtist(player.currentTrack?.artist || player.currentAlbum!.artist);
+										const resolved = getTrackArtist(player.currentTrack, player.currentAlbum);
+										if (resolved && resolved !== 'Unknown Artist') {
+											selectArtist(resolved);
 											mobilePlayerTab = 'tracks';
 										}
 									}}
 									class="hover:text-emerald-400 font-semibold truncate transition cursor-pointer"
 								>
-									{player.currentTrack.artist || player.currentAlbum?.artist || 'Unknown Artist'}
+									{getTrackArtist(player.currentTrack, player.currentAlbum)}
 								</button>
 								{#if player.currentAlbum?.title}
 									<span class="text-neutral-500">&bull;</span>
@@ -4281,7 +4297,7 @@
 								{/if}
 							</div>
 							{#if player.currentTrack}
-								<p class="text-[10px] text-neutral-400 truncate max-w-xs">{player.currentTrack.title} &bull; {player.currentTrack.artist || player.currentAlbum?.artist}</p>
+								<p class="text-[10px] text-neutral-400 truncate max-w-xs">{player.currentTrack.title} &bull; {getTrackArtist(player.currentTrack, player.currentAlbum)}</p>
 							{/if}
 						</div>
 					</div>
@@ -6093,7 +6109,7 @@
 										{/if}
 										<div class="text-xs font-bold text-emerald-300 truncate">{player.currentTrack.title}</div>
 									</div>
-									<div class="text-[10px] text-neutral-400 truncate">{player.currentTrack.artist || player.currentAlbum?.artist}</div>
+									<div class="text-[10px] text-neutral-400 truncate">{getTrackArtist(player.currentTrack, player.currentAlbum)}</div>
 								</div>
 								<div class="text-right shrink-0">
 									<div class="text-xs font-mono text-neutral-400">{formatDurationMs(player.currentTrack.duration_ms)}</div>
@@ -6148,7 +6164,7 @@
 										class="min-w-0 flex-1 text-left cursor-pointer"
 									>
 										<div class="text-xs font-semibold text-white truncate">{item.track.title}</div>
-										<div class="text-[10px] text-neutral-400 truncate">{item.track.artist || player.currentAlbum?.artist}</div>
+										<div class="text-[10px] text-neutral-400 truncate">{getTrackArtist(item.track)}</div>
 									</button>
 									<span class="text-[10px] font-mono text-neutral-500 shrink-0">{formatDurationMs(item.track.duration_ms)}</span>
 									<button
@@ -6200,7 +6216,7 @@
 								</div>
 								<div class="min-w-0 flex-1">
 									<div class="text-xs font-medium text-neutral-200 group-hover:text-white truncate">{nextAlbumContextItem.track.title}</div>
-									<div class="text-[10px] text-neutral-500 truncate">{nextAlbumContextItem.track.artist || player.currentAlbum?.artist}</div>
+									<div class="text-[10px] text-neutral-500 truncate">{getTrackArtist(nextAlbumContextItem.track)}</div>
 								</div>
 								<span class="text-[10px] font-mono text-neutral-500 shrink-0">{formatDurationMs(nextAlbumContextItem.track.duration_ms)}</span>
 							</div>
@@ -6254,8 +6270,8 @@
 							<Heart class="w-3.5 h-3.5 {isTrackLiked(player.currentTrack.id) ? 'fill-rose-400' : ''}" />
 						</button>
 					</div>
-					<div class="text-[10px] text-neutral-400 truncate mt-0.5" title={player.currentTrack.artist || player.currentAlbum?.artist}>
-						{player.currentTrack.artist || player.currentAlbum?.artist || 'Unknown Artist'}
+					<div class="text-[10px] text-neutral-400 truncate mt-0.5" title={getTrackArtist(player.currentTrack, player.currentAlbum)}>
+						{getTrackArtist(player.currentTrack, player.currentAlbum)}
 					</div>
 					<div class="hidden xs:flex sm:flex items-center gap-1.5 mt-0.5 text-[9px] font-mono relative">
 						{#if player.isCurrentTrackOffline}
@@ -6622,7 +6638,7 @@
 						{player.currentTrack?.title || 'Trax Vault Player'}
 					</div>
 					<div class="text-[10px] text-neutral-400 truncate">
-						{player.currentTrack?.artist || player.currentAlbum?.artist || 'Tap to open player'}
+						{player.currentTrack ? getTrackArtist(player.currentTrack, player.currentAlbum) : 'Tap to open player'}
 					</div>
 				</div>
 			</div>
@@ -7891,7 +7907,7 @@
 							{player.currentTrack ? player.currentTrack.title : 'Trax Vault Player'}
 						</div>
 						<div class="text-[10px] text-neutral-400 truncate">
-							{player.currentTrack ? (player.currentTrack.artist || player.currentAlbum?.artist || 'Now Playing') : 'Quick Controls'}
+							{player.currentTrack ? getTrackArtist(player.currentTrack, player.currentAlbum) : 'Quick Controls'}
 						</div>
 					</div>
 
