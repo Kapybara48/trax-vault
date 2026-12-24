@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,8 +14,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -59,6 +62,9 @@ import cz.kapyhub.traxvault.ui.theme.ObsidianBg
 import cz.kapyhub.traxvault.ui.theme.ObsidianBorder
 import cz.kapyhub.traxvault.ui.theme.ObsidianCard
 import cz.kapyhub.traxvault.ui.theme.RoseError
+import cz.kapyhub.traxvault.ui.theme.THEME_ACCENTS
+import cz.kapyhub.traxvault.ui.theme.THEME_BUNDLES
+import cz.kapyhub.traxvault.ui.theme.THEME_SURFACES
 import cz.kapyhub.traxvault.ui.theme.TextMuted
 import cz.kapyhub.traxvault.ui.theme.TextPrimary
 import cz.kapyhub.traxvault.ui.theme.TextSecondary
@@ -86,6 +92,8 @@ fun SettingsScreen(
     val minDowngradeQuality by repository.prefs.minDowngradeQuality.collectAsState()
     val dlState by downloadManager.state.collectAsState()
     val albumGridColumns by repository.prefs.albumGridColumns.collectAsState()
+    val themeSurface by repository.prefs.themeSurface.collectAsState()
+    val themeAccent by repository.prefs.themeAccent.collectAsState()
     val pauseOnMute by repository.prefs.pauseOnMute.collectAsState()
     val isSyncing by repository.isSyncing.collectAsState()
     val downloadedTracks by repository.observeDownloadedTracks().collectAsState(initial = emptyList())
@@ -146,12 +154,135 @@ fun SettingsScreen(
             }
         }
 
-        // Library Appearance Card (Album Grid Columns)
-        SettingsCard(title = "Library Appearance") {
+        // Appearance & Theme Card (matching Web App presets)
+        SettingsCard(title = "Appearance & Theme") {
             Text(
-                "Number of album columns shown in Library grid view.",
+                "Pick a full theme preset or mix any background surface with any accent color.",
                 color = TextSecondary,
                 fontSize = 11.sp
+            )
+
+            Spacer(Modifier.height(2.dp))
+            Text("Theme Presets", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+            ) {
+                THEME_BUNDLES.forEach { bundle ->
+                    val isSelected = themeSurface == bundle.surfaceId && themeAccent == bundle.accentId
+                    val surfaceColor = THEME_SURFACES.firstOrNull { it.id == bundle.surfaceId }?.surface ?: ObsidianCard
+                    val accentColor = THEME_ACCENTS.firstOrNull { it.id == bundle.accentId }?.primary ?: EmeraldPrimary
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { repository.prefs.applyThemePreset(bundle.surfaceId, bundle.accentId) },
+                        leadingIcon = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(surfaceColor)
+                                        .border(1.dp, ObsidianBorder, CircleShape)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(accentColor)
+                                )
+                            }
+                        },
+                        label = { Text(bundle.label, fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = EmeraldDark,
+                            selectedLabelColor = EmeraldBright,
+                            containerColor = ObsidianBg,
+                            labelColor = TextSecondary
+                        )
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(2.dp))
+            Text("Accent Color", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+            ) {
+                THEME_ACCENTS.forEach { accent ->
+                    FilterChip(
+                        selected = themeAccent == accent.id,
+                        onClick = { repository.prefs.setThemeAccent(accent.id) },
+                        leadingIcon = {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(accent.primary)
+                            )
+                        },
+                        label = { Text(accent.label, fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = EmeraldDark,
+                            selectedLabelColor = EmeraldBright,
+                            containerColor = ObsidianBg,
+                            labelColor = TextSecondary
+                        )
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(2.dp))
+            Text("Background Surface", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+            ) {
+                THEME_SURFACES.forEach { surface ->
+                    FilterChip(
+                        selected = themeSurface == surface.id,
+                        onClick = { repository.prefs.setThemeSurface(surface.id) },
+                        leadingIcon = {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(surface.surface)
+                                    .border(1.dp, ObsidianBorder, CircleShape)
+                            )
+                        },
+                        label = { Text(surface.label, fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = EmeraldDark,
+                            selectedLabelColor = EmeraldBright,
+                            containerColor = ObsidianBg,
+                            labelColor = TextSecondary
+                        )
+                    )
+                }
+            }
+
+            if (themeSurface != "obsidian" || themeAccent != "emerald") {
+                OutlinedButton(
+                    onClick = { repository.prefs.resetTheme() },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Reset to Default Theme", color = TextSecondary, fontSize = 11.sp)
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Album Grid Columns",
+                color = TextPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 listOf(2, 3, 4).forEach { cols ->

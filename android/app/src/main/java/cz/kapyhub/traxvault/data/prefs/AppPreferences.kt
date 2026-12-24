@@ -47,6 +47,12 @@ class AppPreferences(context: Context) {
     private val _albumGridColumns = MutableStateFlow(prefs.getInt(KEY_ALBUM_GRID_COLUMNS, 2).coerceIn(2, 4))
     val albumGridColumns: StateFlow<Int> = _albumGridColumns.asStateFlow()
 
+    private val _themeSurface = MutableStateFlow(prefs.getString(KEY_THEME_SURFACE, "obsidian") ?: "obsidian")
+    val themeSurface: StateFlow<String> = _themeSurface.asStateFlow()
+
+    private val _themeAccent = MutableStateFlow(prefs.getString(KEY_THEME_ACCENT, "emerald") ?: "emerald")
+    val themeAccent: StateFlow<String> = _themeAccent.asStateFlow()
+
     private val _shuffleEnabled = MutableStateFlow(prefs.getBoolean(KEY_SHUFFLE_ENABLED, false))
     val shuffleEnabled: StateFlow<Boolean> = _shuffleEnabled.asStateFlow()
 
@@ -147,6 +153,29 @@ class AppPreferences(context: Context) {
         _albumGridColumns.value = clamped
     }
 
+    fun setThemeSurface(surface: String) {
+        prefs.edit().putString(KEY_THEME_SURFACE, surface).apply()
+        _themeSurface.value = surface
+    }
+
+    fun setThemeAccent(accent: String) {
+        prefs.edit().putString(KEY_THEME_ACCENT, accent).apply()
+        _themeAccent.value = accent
+    }
+
+    fun applyThemePreset(surface: String, accent: String) {
+        prefs.edit()
+            .putString(KEY_THEME_SURFACE, surface)
+            .putString(KEY_THEME_ACCENT, accent)
+            .apply()
+        _themeSurface.value = surface
+        _themeAccent.value = accent
+    }
+
+    fun resetTheme() {
+        applyThemePreset("obsidian", "emerald")
+    }
+
     fun setShuffleEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_SHUFFLE_ENABLED, enabled).apply()
         _shuffleEnabled.value = enabled
@@ -208,6 +237,8 @@ class AppPreferences(context: Context) {
         private const val KEY_AUTO_DOWNGRADE_ENABLED = "auto_downgrade_enabled"
         private const val KEY_MIN_DOWNGRADE_QUALITY = "min_downgrade_quality"
         private const val KEY_ALBUM_GRID_COLUMNS = "album_grid_columns"
+        private const val KEY_THEME_SURFACE = "theme_surface"
+        private const val KEY_THEME_ACCENT = "theme_accent"
         private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"
         private const val KEY_REPEAT_MODE = "repeat_mode"
         private const val KEY_PAUSE_ON_MUTE = "pause_on_mute"

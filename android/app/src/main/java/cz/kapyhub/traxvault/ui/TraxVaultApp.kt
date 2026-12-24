@@ -63,7 +63,10 @@ import cz.kapyhub.traxvault.ui.theme.TraxVaultTheme
 
 @Composable
 fun TraxVaultApp(app: TraxVaultApplication) {
-    TraxVaultTheme {
+    val themeSurface by app.prefs.themeSurface.collectAsState()
+    val themeAccent by app.prefs.themeAccent.collectAsState()
+
+    TraxVaultTheme(surfaceId = themeSurface, accentId = themeAccent) {
         var isConfigured by remember { mutableStateOf(app.prefs.isConfigured()) }
         var isOfflineMode by remember { mutableStateOf(false) }
 
