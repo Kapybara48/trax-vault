@@ -50,6 +50,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,9 +104,9 @@ fun LibraryScreen(
         downloadedTracks.mapNotNull { dt -> dt.localCoverPath?.let { dt.albumId to it } }.toMap()
     }
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0=Albums, 1=Singles, 2=Artists, 3=Playlists
-    var isGridView by remember { mutableStateOf(true) }
-    var offlineOnly by remember(initialOfflineOnly) { mutableStateOf(initialOfflineOnly) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0=Albums, 1=Singles, 2=Artists, 3=Playlists
+    var isGridView by rememberSaveable { mutableStateOf(true) }
+    var offlineOnly by rememberSaveable(initialOfflineOnly) { mutableStateOf(initialOfflineOnly) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
 
     val regularAlbums = remember(albums) { albums.filter { !it.isSingles } }
