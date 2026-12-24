@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.OpenInBrowser
@@ -30,9 +31,11 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -458,51 +461,66 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(4.dp))
             Text("Max Offline Storage Limit", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            var customGbInput by remember {
+                mutableStateOf(if (maxDownloadStorageGb > 0) maxDownloadStorageGb.toString() else "30")
+            }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                listOf(0 to "Unlimited", 10 to "10 GB", 20 to "20 GB", 30 to "30 GB", 50 to "50 GB", 100 to "100 GB").forEach { (gb, label) ->
-                    FilterChip(
-                        selected = maxDownloadStorageGb == gb,
-                        onClick = { repository.prefs.setMaxDownloadStorageGb(gb) },
-                        label = { Text(label, fontSize = 11.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = EmeraldDark,
-                            selectedLabelColor = EmeraldBright,
-                            containerColor = ObsidianBg,
-                            labelColor = TextSecondary
-                        )
+                FilterChip(
+                    selected = maxDownloadStorageGb == 0,
+                    onClick = { repository.prefs.setMaxDownloadStorageGb(0) },
+                    label = { Text("Unlimited", fontSize = 12.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = EmeraldDark,
+                        selectedLabelColor = EmeraldBright,
+                        containerColor = ObsidianBg,
+                        labelColor = TextSecondary
                     )
-                }
+                )
+                FilterChip(
+                    selected = maxDownloadStorageGb > 0,
+                    onClick = {
+                        if (maxDownloadStorageGb == 0) {
+                            val parsed = customGbInput.toIntOrNull()?.coerceIn(1, 1000) ?: 30
+                            customGbInput = parsed.toString()
+                            repository.prefs.setMaxDownloadStorageGb(parsed)
+                        }
+                    },
+                    label = { Text("Custom Limit", fontSize = 12.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = EmeraldDark,
+                        selectedLabelColor = EmeraldBright,
+                        containerColor = ObsidianBg,
+                        labelColor = TextSecondary
+                    )
+                )
             }
 
             if (maxDownloadStorageGb > 0) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        "Limit: $maxDownloadStorageGb GB",
-                        color = EmeraldBright,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                    OutlinedTextField(
+                        value = customGbInput,
+                        onValueChange = { raw ->
+                            val digits = raw.filter { it.isDigit() }.take(4)
+                            customGbInput = digits
+                            val parsed = digits.toIntOrNull()
+                            if (parsed != null && parsed in 1..1000) {
+                                repository.prefs.setMaxDownloadStorageGb(parsed)
+                            }
+                        },
+                        label = { Text("Max Size (GB)", fontSize = 11.sp) },
+                        suffix = { Text("GB", color = TextSecondary, fontSize = 12.sp) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(
-                            onClick = { repository.prefs.setMaxDownloadStorageGb((maxDownloadStorageGb - 5).coerceAtLeast(1)) }
-                        ) {
-                            Text("-5 GB", color = TextPrimary, fontSize = 11.sp)
-                        }
-                        OutlinedButton(
-                            onClick = { repository.prefs.setMaxDownloadStorageGb((maxDownloadStorageGb + 5).coerceAtMost(1000)) }
-                        ) {
-                            Text("+5 GB", color = TextPrimary, fontSize = 11.sp)
-                        }
-                    }
                 }
 
                 Row(
