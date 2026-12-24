@@ -29,9 +29,11 @@ export const GET: RequestHandler = async ({ locals }) => {
 				t.censorship,
 				t.lyrics,
 				t.is_missing,
+				t.play_count,
+				t.last_played_at,
 				a.title as album_title,
 				a.artist as album_artist,
-				a.cover_url as album_cover_url,
+				COALESCE(t.cover_url, a.cover_url) as album_cover_url,
 				a.release_year as album_year
 			FROM tracks t
 			JOIN albums a ON a.id = t.album_id
@@ -89,6 +91,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 		for (const alb of rawAlbums) {
 			const albArtist = alb.artist?.trim() || 'Unknown Artist';
 			const key = albArtist.toLowerCase();
+			const isSingles = Boolean(alb.is_singles_container === 1 || alb.title?.trim().toLowerCase() === 'singles');
 			let entry = artistsMap.get(key);
 			if (!entry) {
 				entry = {
@@ -99,12 +102,12 @@ export const GET: RequestHandler = async ({ locals }) => {
 				};
 				artistsMap.set(key, entry);
 			}
-			if (!entry.albumIds.has(alb.id)) {
+			entry.songCount += trackCountByAlbum.get(alb.id) || 0;
+			if (!isSingles && !entry.albumIds.has(alb.id)) {
 				entry.albumIds.add(alb.id);
-				entry.songCount += trackCountByAlbum.get(alb.id) || 0;
-				if (!entry.cover_url && alb.cover_url) {
-					entry.cover_url = alb.cover_url;
-				}
+			}
+			if (!entry.cover_url && alb.cover_url) {
+				entry.cover_url = alb.cover_url;
 			}
 		}
 
@@ -148,7 +151,10 @@ export const GET: RequestHandler = async ({ locals }) => {
 			release_year: alb.release_year || null,
 			genre: alb.genre || null,
 			cover_url: alb.cover_url || null,
-			track_count: trackCountByAlbum.get(alb.id) || 0
+			track_count: trackCountByAlbum.get(alb.id) || 0,
+			is_singles_container: Boolean(
+				alb.is_singles_container === 1 || alb.title?.trim().toLowerCase() === 'singles'
+			)
 		}));
 
 		return json({

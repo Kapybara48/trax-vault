@@ -268,13 +268,16 @@ fun DownloadProgressPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (!state.isDownloading && state.failed.isEmpty()) return
+    if (!state.isDownloading && !state.isOptimizing && state.failed.isEmpty()) return
     val pct = (state.activeProgress * 100).toInt()
-    val label = if (state.isDownloading) {
-        val currentTitle = state.activeItem?.track?.title ?: "Downloading..."
-        "Downloading (${state.completedInBatch + 1}/${state.totalInBatch.coerceAtLeast(1)} • $pct%) • $currentTitle"
-    } else {
-        "${state.failed.size} download(s) failed • Tap to retry"
+    val isActive = state.isDownloading || state.isOptimizing
+    val label = when {
+        state.isDownloading -> {
+            val currentTitle = state.activeItem?.track?.title ?: "Downloading..."
+            "Downloading (${state.completedInBatch + 1}/${state.totalInBatch.coerceAtLeast(1)} • $pct%) • $currentTitle"
+        }
+        state.isOptimizing -> state.optimizingStatus ?: "Optimizing offline storage..."
+        else -> "${state.failed.size} download(s) failed • Tap to retry"
     }
 
     Row(
@@ -282,17 +285,17 @@ fun DownloadProgressPill(
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (state.isDownloading) EmeraldDark else Color(0xFF4C0519))
+            .background(if (isActive) EmeraldDark else Color(0xFF4C0519))
             .border(
                 1.dp,
-                if (state.isDownloading) EmeraldPrimary.copy(alpha = 0.5f) else RoseError.copy(alpha = 0.5f),
+                if (isActive) EmeraldPrimary.copy(alpha = 0.5f) else RoseError.copy(alpha = 0.5f),
                 RoundedCornerShape(10.dp)
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (state.isDownloading) {
+        if (isActive) {
             CircularProgressIndicator(
                 modifier = Modifier.size(16.dp),
                 color = EmeraldBright,
@@ -526,6 +529,7 @@ fun ConfirmDeleteDialog(
 fun TrackRowItem(
     track: TrackEntity,
     indexLabel: String? = null,
+    coverModel: Any? = null,
     isCurrent: Boolean,
     isDownloaded: Boolean,
     isQueuedForDownload: Boolean,
@@ -640,7 +644,15 @@ fun TrackRowItem(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (indexLabel != null) {
+            if (coverModel != null) {
+                ArtworkImage(
+                    model = coverModel,
+                    contentDescription = track.title,
+                    modifier = Modifier.size(40.dp),
+                    cornerRadius = 6.dp
+                )
+                Spacer(Modifier.width(10.dp))
+            } else if (indexLabel != null) {
                 Text(
                     text = indexLabel,
                     color = if (isCurrent) EmeraldBright else TextMuted,

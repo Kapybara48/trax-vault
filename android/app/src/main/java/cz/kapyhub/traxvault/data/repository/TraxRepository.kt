@@ -89,10 +89,16 @@ class TraxRepository(
                         releaseYear = it.releaseYear,
                         genre = it.genre,
                         coverUrl = it.coverUrl,
-                        trackCount = it.trackCount
+                        trackCount = it.trackCount,
+                        isSinglesContainer = it.isSinglesContainer
                     )
                 }
                 val trackEntities = catalog.tracks.map {
+                    val parsedLastPlayed = it.lastPlayedAt?.let { raw ->
+                        runCatching { Instant.parse(raw).toEpochMilli() }.getOrElse {
+                            runCatching { Instant.parse(raw.replace(" ", "T") + "Z").toEpochMilli() }.getOrDefault(0L)
+                        }
+                    } ?: 0L
                     TrackEntity(
                         id = it.id,
                         albumId = it.albumId,
@@ -111,7 +117,9 @@ class TraxRepository(
                         albumTitle = it.albumTitle ?: "",
                         albumArtist = it.albumArtist ?: "",
                         albumCoverUrl = it.albumCoverUrl,
-                        albumYear = it.albumYear
+                        albumYear = it.albumYear,
+                        playCount = it.playCount,
+                        lastPlayedAt = parsedLastPlayed
                     )
                 }
                 val playlistEntities = catalog.playlists.map {
@@ -346,8 +354,15 @@ class TraxRepository(
         skipped: Boolean
     ) {
         if (listenedMs < 1000L && !countedPlay && !completed && !skipped) return
-        val playedAtIso = Instant.now().toString()
+        val nowMs = System.currentTimeMillis()
+        val playedAtIso = Instant.ofEpochMilli(nowMs).toString()
         ioScope.launch {
+            if (countedPlay || completed) {
+                runCatching {
+                    dao.recordTrackPlay(trackId, nowMs)
+                    dao.recordDownloadedTrackPlay(trackId, nowMs)
+                }
+            }
             if (prefs.isConfigured()) {
                 val obj = buildJsonObject {
                     put("trackId", trackId)

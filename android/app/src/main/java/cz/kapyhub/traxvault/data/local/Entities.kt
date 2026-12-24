@@ -11,8 +11,12 @@ data class AlbumEntity(
     val releaseYear: Int? = null,
     val genre: String? = null,
     val coverUrl: String? = null,
-    val trackCount: Int = 0
-)
+    val trackCount: Int = 0,
+    val isSinglesContainer: Boolean = false
+) {
+    val isSingles: Boolean
+        get() = isSinglesContainer || title.trim().equals("singles", ignoreCase = true)
+}
 
 @Entity(tableName = "tracks")
 data class TrackEntity(
@@ -33,7 +37,9 @@ data class TrackEntity(
     val albumTitle: String = "",
     val albumArtist: String = "",
     val albumCoverUrl: String? = null,
-    val albumYear: Int? = null
+    val albumYear: Int? = null,
+    val playCount: Int = 0,
+    val lastPlayedAt: Long = 0L
 ) {
     val displayArtist: String
         get() = artist?.takeIf { it.isNotBlank() } ?: albumArtist.ifBlank { "Unknown Artist" }
@@ -93,7 +99,9 @@ data class DownloadedTrackEntity(
     val lyricsStatus: String? = null,
     val fileSizeBytes: Long = 0L,
     val quality: String = "original",
-    val downloadedAt: Long = System.currentTimeMillis()
+    val downloadedAt: Long = System.currentTimeMillis(),
+    val playCount: Int = 0,
+    val lastPlayedAt: Long = 0L
 )
 
 @Entity(tableName = "pending_listening_events")

@@ -70,7 +70,10 @@ fun ArtistDetailScreen(
     val scope = rememberCoroutineScope()
     val artist by repository.observeArtist(artistName).collectAsState(initial = null)
     val albums by repository.observeAlbumsByArtist(artistName).collectAsState(initial = emptyList())
+    val regularAlbums = remember(albums) { albums.filter { !it.isSingles } }
+    val singlesContainerIds = remember(albums) { albums.filter { it.isSingles }.map { it.id }.toSet() }
     val tracks by repository.observeTracksForArtist(artistName).collectAsState(initial = emptyList())
+    val singleTracks = remember(tracks, singlesContainerIds) { tracks.filter { it.albumId in singlesContainerIds } }
     val playlists by repository.observePlaylists().collectAsState(initial = emptyList())
     val downloadedIdsList by repository.observeDownloadedTrackIds().collectAsState(initial = emptyList())
     val playerState by playerController.state.collectAsState()
@@ -117,7 +120,17 @@ fun ArtistDetailScreen(
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(artistName, color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black)
-                Text("${albums.size} albums • ${tracks.size} songs", color = TextSecondary, fontSize = 13.sp)
+                Text(
+                    buildString {
+                        append("${regularAlbums.size} ${if (regularAlbums.size == 1) "album" else "albums"}")
+                        if (singleTracks.isNotEmpty()) {
+                            append(" • ${singleTracks.size} ${if (singleTracks.size == 1) "single" else "singles"}")
+                        }
+                        append(" • ${tracks.size} songs")
+                    },
+                    color = TextSecondary,
+                    fontSize = 13.sp
+                )
                 Spacer(Modifier.height(14.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
@@ -141,7 +154,7 @@ fun ArtistDetailScreen(
             }
         }
 
-        if (albums.isNotEmpty()) {
+        if (regularAlbums.isNotEmpty()) {
             item {
                 Text(
                     "Albums",
@@ -154,7 +167,7 @@ fun ArtistDetailScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(albums, key = { it.id }) { album ->
+                    items(regularAlbums, key = { it.id }) { album ->
                         Column(
                             modifier = Modifier
                                 .width(130.dp)
@@ -178,9 +191,39 @@ fun ArtistDetailScreen(
             }
         }
 
+        if (singleTracks.isNotEmpty()) {
+            item {
+                Text(
+                    "Singles",
+                    color = TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+            }
+            itemsIndexed(singleTracks, key = { _, t -> "single_${t.id}" }) { idx, track ->
+                TrackRowItem(
+                    track = track,
+                    coverModel = repository.resolveCoverModel(track.albumCoverUrl),
+                    isCurrent = playerState.currentTrack?.id == track.id,
+                    isDownloaded = track.id in downloadedIds,
+                    isQueuedForDownload = track.id in dlState.queuedTrackIds,
+                    onClick = { playerController.playTracks(singleTracks, idx) },
+                    onPlayNext = { playerController.playNext(track) },
+                    onAddToQueue = { playerController.addToQueue(track) },
+                    onAddToPlaylist = { addToPlaylistTrack = track },
+                    onDownloadOrDelete = {
+                        if (track.id in downloadedIds) downloadManager.deleteTrackDownload(track.id)
+                        else downloadManager.enqueueTracks(listOf(track))
+                    }
+                )
+            }
+            item { Spacer(Modifier.height(12.dp)) }
+        }
+
         item {
             Text(
-                "Tracks",
+                "All Tracks",
                 color = TextPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,

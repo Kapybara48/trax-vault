@@ -84,10 +84,11 @@ fun AlbumDetailScreen(
         downloadedTracks.firstOrNull { it.albumId == albumId && !it.localCoverPath.isNullOrBlank() }?.localCoverPath
     }
     val allDownloaded = tracks.isNotEmpty() && tracks.all { it.id in downloadedIds }
+    val isSinglesAlbum = album?.isSingles == true
     val discGroups = remember(tracks) {
         tracks.groupBy { it.discNumber.coerceAtLeast(1) }.toSortedMap()
     }
-    val hasMultipleDiscs = discGroups.size > 1
+    val hasMultipleDiscs = !isSinglesAlbum && discGroups.size > 1
     val globalIndexByTrackId = remember(tracks) {
         tracks.mapIndexed { idx, t -> t.id to idx }.toMap()
     }
@@ -145,7 +146,7 @@ fun AlbumDetailScreen(
                     )
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        text = album?.title ?: "Loading...",
+                        text = if (isSinglesAlbum) "${album?.artist ?: "Artist"} — Singles" else (album?.title ?: "Loading..."),
                         color = TextPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Black,
@@ -153,7 +154,11 @@ fun AlbumDetailScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "${album?.artist ?: ""}${album?.releaseYear?.let { " • $it" } ?: ""} • ${tracks.size} tracks",
+                        text = if (isSinglesAlbum) {
+                            "${tracks.size} ${if (tracks.size == 1) "single" else "singles"}"
+                        } else {
+                            "${album?.artist ?: ""}${album?.releaseYear?.let { " • $it" } ?: ""} • ${tracks.size} tracks"
+                        },
                         color = TextSecondary,
                         fontSize = 13.sp,
                         textAlign = TextAlign.Center
@@ -248,7 +253,8 @@ fun AlbumDetailScreen(
             itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
                 TrackRowItem(
                     track = track,
-                    indexLabel = "${track.trackNumber}",
+                    indexLabel = if (isSinglesAlbum) null else "${track.trackNumber}",
+                    coverModel = if (isSinglesAlbum) repository.resolveCoverModel(track.albumCoverUrl) else null,
                     isCurrent = playerState.currentTrack?.id == track.id,
                     isDownloaded = track.id in downloadedIds,
                     isQueuedForDownload = track.id in dlState.queuedTrackIds,

@@ -44,7 +44,8 @@ data class ApiAlbum(
     @SerialName("release_year") val releaseYear: Int? = null,
     val genre: String? = null,
     @SerialName("cover_url") val coverUrl: String? = null,
-    @SerialName("track_count") val trackCount: Int = 0
+    @SerialName("track_count") val trackCount: Int = 0,
+    @SerialName("is_singles_container") val isSinglesContainer: Boolean = false
 )
 
 @Serializable
@@ -66,7 +67,9 @@ data class ApiTrack(
     @SerialName("album_title") val albumTitle: String? = "",
     @SerialName("album_artist") val albumArtist: String? = "",
     @SerialName("album_cover_url") val albumCoverUrl: String? = null,
-    @SerialName("album_year") val albumYear: Int? = null
+    @SerialName("album_year") val albumYear: Int? = null,
+    @SerialName("play_count") val playCount: Int = 0,
+    @SerialName("last_played_at") val lastPlayedAt: String? = null
 )
 
 @Serializable

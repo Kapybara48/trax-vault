@@ -157,9 +157,10 @@ fun SearchScreen(
                     }
                 }
 
-                if (albums.isNotEmpty()) {
+                val regularMatchedAlbums = albums.filter { !it.isSingles }
+                if (regularMatchedAlbums.isNotEmpty()) {
                     item { SectionLabel("Albums") }
-                    items(albums.take(8), key = { "alb_${it.id}" }) { album ->
+                    items(regularMatchedAlbums.take(8), key = { "alb_${it.id}" }) { album ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

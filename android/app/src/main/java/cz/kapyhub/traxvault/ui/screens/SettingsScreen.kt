@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -49,6 +51,7 @@ import cz.kapyhub.traxvault.download.OfflineDownloadManager
 import cz.kapyhub.traxvault.playback.PlayerController
 import cz.kapyhub.traxvault.ui.components.ConfirmDeleteDialog
 import cz.kapyhub.traxvault.ui.components.formatBytes
+import cz.kapyhub.traxvault.ui.theme.AmberAccent
 import cz.kapyhub.traxvault.ui.theme.EmeraldBright
 import cz.kapyhub.traxvault.ui.theme.EmeraldDark
 import cz.kapyhub.traxvault.ui.theme.EmeraldPrimary
@@ -78,6 +81,10 @@ fun SettingsScreen(
     val streamingQuality by repository.prefs.streamingQuality.collectAsState()
     val mobileStreamingQuality by repository.prefs.mobileStreamingQuality.collectAsState()
     val downloadQuality by repository.prefs.downloadQuality.collectAsState()
+    val maxDownloadStorageGb by repository.prefs.maxDownloadStorageGb.collectAsState()
+    val autoDowngradeEnabled by repository.prefs.autoDowngradeEnabled.collectAsState()
+    val minDowngradeQuality by repository.prefs.minDowngradeQuality.collectAsState()
+    val dlState by downloadManager.state.collectAsState()
     val albumGridColumns by repository.prefs.albumGridColumns.collectAsState()
     val pauseOnMute by repository.prefs.pauseOnMute.collectAsState()
     val isSyncing by repository.isSyncing.collectAsState()
@@ -265,10 +272,176 @@ fun SettingsScreen(
             }
         }
 
-        // Offline Storage Card
-        SettingsCard(title = "Offline Storage") {
+        // Offline Storage & Smart Budget Card
+        SettingsCard(title = "Offline Storage & Smart Budget") {
+            val budgetBytes = maxDownloadStorageGb.toLong() * 1024L * 1024L * 1024L
+            val overBudget = maxDownloadStorageGb > 0 && totalDownloadBytes > budgetBytes
+            val qualitySummary = remember(downloadedTracks) {
+                downloadedTracks
+                    .groupingBy { it.quality.lowercase() }
+                    .eachCount()
+                    .entries
+                    .sortedBy {
+                        when (it.key) {
+                            "original" -> 0
+                            "320" -> 1
+                            "192" -> 2
+                            "128" -> 3
+                            "96" -> 4
+                            else -> 5
+                        }
+                    }
+                    .joinToString(" • ") { (q, cnt) ->
+                        val label = if (q == "original") "Original" else "${q}k"
+                        "$cnt $label"
+                    }
+            }
+
             InfoRow("Downloaded Tracks", "${downloadedTracks.size} tracks")
-            InfoRow("Storage Used", formatBytes(totalDownloadBytes))
+            InfoRow(
+                "Storage Used",
+                if (maxDownloadStorageGb > 0) "${formatBytes(totalDownloadBytes)} / $maxDownloadStorageGb GB"
+                else formatBytes(totalDownloadBytes)
+            )
+            if (qualitySummary.isNotBlank()) {
+                Text(qualitySummary, color = TextMuted, fontSize = 11.sp)
+            }
+
+            if (maxDownloadStorageGb > 0 && budgetBytes > 0L) {
+                val ratio = (totalDownloadBytes.toFloat() / budgetBytes.toFloat()).coerceIn(0f, 1f)
+                val barColor = when {
+                    overBudget -> RoseError
+                    ratio >= 0.85f -> AmberAccent
+                    else -> EmeraldPrimary
+                }
+                LinearProgressIndicator(
+                    progress = { ratio },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = barColor,
+                    trackColor = ObsidianBg
+                )
+            }
+
+            Spacer(Modifier.height(4.dp))
+            Text("Max Offline Storage Limit", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+            ) {
+                listOf(0 to "Unlimited", 10 to "10 GB", 20 to "20 GB", 30 to "30 GB", 50 to "50 GB", 100 to "100 GB").forEach { (gb, label) ->
+                    FilterChip(
+                        selected = maxDownloadStorageGb == gb,
+                        onClick = { repository.prefs.setMaxDownloadStorageGb(gb) },
+                        label = { Text(label, fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = EmeraldDark,
+                            selectedLabelColor = EmeraldBright,
+                            containerColor = ObsidianBg,
+                            labelColor = TextSecondary
+                        )
+                    )
+                }
+            }
+
+            if (maxDownloadStorageGb > 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Limit: $maxDownloadStorageGb GB",
+                        color = EmeraldBright,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = { repository.prefs.setMaxDownloadStorageGb((maxDownloadStorageGb - 5).coerceAtLeast(1)) }
+                        ) {
+                            Text("-5 GB", color = TextPrimary, fontSize = 11.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { repository.prefs.setMaxDownloadStorageGb((maxDownloadStorageGb + 5).coerceAtMost(1000)) }
+                        ) {
+                            Text("+5 GB", color = TextPrimary, fontSize = 11.sp)
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            "Auto-Downgrade Least Played",
+                            color = TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "When storage exceeds $maxDownloadStorageGb GB, least-listened songs step down in quality (Original → 320k → 192k → 128k) to make room.",
+                            color = TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(
+                        checked = autoDowngradeEnabled,
+                        onCheckedChange = { repository.prefs.setAutoDowngradeEnabled(it) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = ObsidianBg,
+                            checkedTrackColor = EmeraldPrimary,
+                            uncheckedThumbColor = Color(0xFFD4D4D8),
+                            uncheckedTrackColor = Color(0xFF3F3F46),
+                            uncheckedBorderColor = Color(0xFF71717A)
+                        )
+                    )
+                }
+
+                if (autoDowngradeEnabled) {
+                    Text("Lowest Quality Floor", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf("192" to "192k", "128" to "128k", "96" to "96k").forEach { (valKey, label) ->
+                            FilterChip(
+                                selected = minDowngradeQuality == valKey,
+                                onClick = { repository.prefs.setMinDowngradeQuality(valKey) },
+                                label = { Text(label, fontSize = 11.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = EmeraldDark,
+                                    selectedLabelColor = EmeraldBright,
+                                    containerColor = ObsidianBg,
+                                    labelColor = TextSecondary
+                                )
+                            )
+                        }
+                    }
+
+                    if (dlState.isOptimizing) {
+                        Text(
+                            dlState.optimizingStatus ?: "Optimizing offline storage...",
+                            color = EmeraldBright,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    } else if (overBudget) {
+                        Button(
+                            onClick = { downloadManager.optimizeStorageNow() },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                        ) {
+                            Text("Optimize Storage Now", color = ObsidianBg, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(

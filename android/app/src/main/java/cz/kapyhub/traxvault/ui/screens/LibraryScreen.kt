@@ -3,7 +3,9 @@ package cz.kapyhub.traxvault.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -101,19 +103,28 @@ fun LibraryScreen(
         downloadedTracks.mapNotNull { dt -> dt.localCoverPath?.let { dt.albumId to it } }.toMap()
     }
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0=Albums, 1=Artists, 2=Playlists
+    var selectedTab by remember { mutableIntStateOf(0) } // 0=Albums, 1=Singles, 2=Artists, 3=Playlists
     var isGridView by remember { mutableStateOf(true) }
     var offlineOnly by remember(initialOfflineOnly) { mutableStateOf(initialOfflineOnly) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
 
-    val filteredAlbums = remember(albums, offlineOnly, downloadedByAlbum) {
-        if (!offlineOnly) albums else albums.filter { (downloadedByAlbum[it.id]?.size ?: 0) > 0 }
+    val regularAlbums = remember(albums) { albums.filter { !it.isSingles } }
+    val singlesAlbums = remember(albums) {
+        albums.filter { it.isSingles }.sortedBy { it.artist.lowercase() }
+    }
+    val totalSinglesTrackCount = remember(singlesAlbums) { singlesAlbums.sumOf { it.trackCount } }
+
+    val filteredAlbums = remember(regularAlbums, offlineOnly, downloadedByAlbum) {
+        if (!offlineOnly) regularAlbums else regularAlbums.filter { (downloadedByAlbum[it.id]?.size ?: 0) > 0 }
+    }
+    val filteredSingles = remember(singlesAlbums, offlineOnly, downloadedByAlbum) {
+        if (!offlineOnly) singlesAlbums else singlesAlbums.filter { (downloadedByAlbum[it.id]?.size ?: 0) > 0 }
     }
 
     Scaffold(
         containerColor = ObsidianBg,
         floatingActionButton = {
-            if (selectedTab == 2) {
+            if (selectedTab == 3) {
                 FloatingActionButton(
                     onClick = { showCreatePlaylist = true },
                     containerColor = EmeraldPrimary,
@@ -140,7 +151,11 @@ fun LibraryScreen(
                 Column {
                     Text("Your Library", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black)
                     Text(
-                        "${albums.size} albums • ${downloadedTracks.size} offline tracks",
+                        buildString {
+                            append("${regularAlbums.size} albums")
+                            if (totalSinglesTrackCount > 0) append(" • $totalSinglesTrackCount singles")
+                            append(" • ${downloadedTracks.size} offline")
+                        },
                         color = TextSecondary,
                         fontSize = 12.sp
                     )
@@ -149,7 +164,7 @@ fun LibraryScreen(
                     IconButton(onClick = onOpenStats) {
                         Icon(Icons.Rounded.BarChart, contentDescription = "Listening Stats", tint = EmeraldBright)
                     }
-                    if (selectedTab == 0) {
+                    if (selectedTab == 0 || selectedTab == 1) {
                         IconButton(onClick = { downloadManager.enqueueAllLibrary() }) {
                             Icon(Icons.Rounded.Download, contentDescription = "Download All", tint = EmeraldBright)
                         }
@@ -178,11 +193,12 @@ fun LibraryScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("Albums", "Artists", "Playlists").forEachIndexed { idx, label ->
+                listOf("Albums", "Singles", "Artists", "Playlists").forEachIndexed { idx, label ->
                     FilterChip(
                         selected = selectedTab == idx,
                         onClick = { selectedTab = idx },
@@ -195,8 +211,7 @@ fun LibraryScreen(
                         )
                     )
                 }
-                Spacer(Modifier.weight(1f))
-                if (selectedTab == 0) {
+                if (selectedTab == 0 || selectedTab == 1) {
                     FilterChip(
                         selected = offlineOnly,
                         onClick = { offlineOnly = !offlineOnly },
@@ -259,6 +274,60 @@ fun LibraryScreen(
                 }
 
                 1 -> {
+                    if (filteredSingles.isEmpty()) {
+                        EmptyLibraryHint(
+                            title = if (offlineOnly) "No Offline Singles Yet" else "No Singles Found",
+                            subtitle = if (offlineOnly) "Download an artist's singles to listen offline." else "Singles organized by artist will appear here."
+                        )
+                    } else if (isGridView) {
+                        val gridSpacing = if (albumGridColumns >= 4) 8.dp else if (albumGridColumns == 3) 10.dp else 12.dp
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(albumGridColumns),
+                            contentPadding = PaddingValues(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(gridSpacing),
+                            verticalArrangement = Arrangement.spacedBy(gridSpacing + 2.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(filteredSingles, key = { it.id }) { singlesAlbum ->
+                                val matchingArtist = artists.firstOrNull { it.name.equals(singlesAlbum.artist, ignoreCase = true) }
+                                val coverModel = repository.resolveArtistAvatarModel(
+                                    artistName = singlesAlbum.artist,
+                                    avatarUrl = matchingArtist?.avatarUrl,
+                                    fallbackCoverUrl = singlesAlbum.coverUrl ?: matchingArtist?.coverUrl,
+                                    fallbackAlbumIds = listOf(singlesAlbum.id)
+                                )
+                                SinglesGridCard(
+                                    album = singlesAlbum,
+                                    coverModel = coverModel,
+                                    compact = albumGridColumns >= 3,
+                                    onClick = { onOpenAlbum(singlesAlbum.id) }
+                                )
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(bottom = 16.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(filteredSingles, key = { it.id }) { singlesAlbum ->
+                                val matchingArtist = artists.firstOrNull { it.name.equals(singlesAlbum.artist, ignoreCase = true) }
+                                val coverModel = repository.resolveArtistAvatarModel(
+                                    artistName = singlesAlbum.artist,
+                                    avatarUrl = matchingArtist?.avatarUrl,
+                                    fallbackCoverUrl = singlesAlbum.coverUrl ?: matchingArtist?.coverUrl,
+                                    fallbackAlbumIds = listOf(singlesAlbum.id)
+                                )
+                                SinglesListRow(
+                                    album = singlesAlbum,
+                                    coverModel = coverModel,
+                                    onClick = { onOpenAlbum(singlesAlbum.id) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                2 -> {
                     if (artists.isEmpty()) {
                         EmptyLibraryHint("No Artists", "Sync your library to browse artists.")
                     } else {
@@ -282,7 +351,7 @@ fun LibraryScreen(
                     }
                 }
 
-                2 -> {
+                3 -> {
                     if (playlists.isEmpty()) {
                         EmptyLibraryHint("No Playlists Yet", "Tap + to create your first playlist.")
                     } else {
@@ -446,6 +515,82 @@ private fun PlaylistRow(playlist: PlaylistEntity, coverModel: Any?, onClick: () 
             Text(
                 "${playlist.songCount} songs${playlist.comment?.takeIf { it.isNotBlank() }?.let { " • $it" } ?: ""}",
                 color = TextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun SinglesGridCard(
+    album: AlbumEntity,
+    coverModel: Any?,
+    compact: Boolean = false,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(if (compact) 10.dp else 12.dp))
+            .background(ObsidianCard)
+            .border(1.dp, ObsidianBorder, RoundedCornerShape(if (compact) 10.dp else 12.dp))
+            .clickable(onClick = onClick)
+            .padding(if (compact) 6.dp else 8.dp)
+    ) {
+        ArtworkImage(
+            model = coverModel,
+            contentDescription = "${album.artist} Singles",
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f),
+            cornerRadius = if (compact) 6.dp else 8.dp
+        )
+        Spacer(Modifier.height(if (compact) 5.dp else 8.dp))
+        Text(
+            text = album.artist,
+            color = TextPrimary,
+            fontSize = if (compact) 11.sp else 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = "${album.trackCount} ${if (album.trackCount == 1) "single" else "singles"}",
+            color = EmeraldBright,
+            fontSize = if (compact) 10.sp else 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun SinglesListRow(
+    album: AlbumEntity,
+    coverModel: Any?,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ArtworkImage(
+            model = coverModel,
+            contentDescription = "${album.artist} Singles",
+            modifier = Modifier.size(54.dp),
+            cornerRadius = 8.dp
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(album.artist, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "Singles • ${album.trackCount} ${if (album.trackCount == 1) "song" else "songs"}",
+                color = EmeraldBright,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

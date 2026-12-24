@@ -34,6 +34,16 @@ class AppPreferences(context: Context) {
     private val _downloadQuality = MutableStateFlow(prefs.getString(KEY_DOWNLOAD_QUALITY, "original") ?: "original")
     val downloadQuality: StateFlow<String> = _downloadQuality.asStateFlow()
 
+    // 0 = Unlimited; > 0 = max offline download storage budget in GB (e.g. 30)
+    private val _maxDownloadStorageGb = MutableStateFlow(prefs.getInt(KEY_MAX_DOWNLOAD_STORAGE_GB, 0).coerceAtLeast(0))
+    val maxDownloadStorageGb: StateFlow<Int> = _maxDownloadStorageGb.asStateFlow()
+
+    private val _autoDowngradeEnabled = MutableStateFlow(prefs.getBoolean(KEY_AUTO_DOWNGRADE_ENABLED, true))
+    val autoDowngradeEnabled: StateFlow<Boolean> = _autoDowngradeEnabled.asStateFlow()
+
+    private val _minDowngradeQuality = MutableStateFlow(prefs.getString(KEY_MIN_DOWNGRADE_QUALITY, "128") ?: "128")
+    val minDowngradeQuality: StateFlow<String> = _minDowngradeQuality.asStateFlow()
+
     private val _albumGridColumns = MutableStateFlow(prefs.getInt(KEY_ALBUM_GRID_COLUMNS, 2).coerceIn(2, 4))
     val albumGridColumns: StateFlow<Int> = _albumGridColumns.asStateFlow()
 
@@ -115,6 +125,22 @@ class AppPreferences(context: Context) {
         _downloadQuality.value = quality
     }
 
+    fun setMaxDownloadStorageGb(gb: Int) {
+        val clamped = gb.coerceIn(0, 1000)
+        prefs.edit().putInt(KEY_MAX_DOWNLOAD_STORAGE_GB, clamped).apply()
+        _maxDownloadStorageGb.value = clamped
+    }
+
+    fun setAutoDowngradeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_DOWNGRADE_ENABLED, enabled).apply()
+        _autoDowngradeEnabled.value = enabled
+    }
+
+    fun setMinDowngradeQuality(quality: String) {
+        prefs.edit().putString(KEY_MIN_DOWNGRADE_QUALITY, quality).apply()
+        _minDowngradeQuality.value = quality
+    }
+
     fun setAlbumGridColumns(columns: Int) {
         val clamped = columns.coerceIn(2, 4)
         prefs.edit().putInt(KEY_ALBUM_GRID_COLUMNS, clamped).apply()
@@ -178,6 +204,9 @@ class AppPreferences(context: Context) {
         private const val KEY_STREAMING_QUALITY = "streaming_quality"
         private const val KEY_MOBILE_STREAMING_QUALITY = "mobile_streaming_quality"
         private const val KEY_DOWNLOAD_QUALITY = "download_quality"
+        private const val KEY_MAX_DOWNLOAD_STORAGE_GB = "max_download_storage_gb"
+        private const val KEY_AUTO_DOWNGRADE_ENABLED = "auto_downgrade_enabled"
+        private const val KEY_MIN_DOWNGRADE_QUALITY = "min_downgrade_quality"
         private const val KEY_ALBUM_GRID_COLUMNS = "album_grid_columns"
         private const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"
         private const val KEY_REPEAT_MODE = "repeat_mode"

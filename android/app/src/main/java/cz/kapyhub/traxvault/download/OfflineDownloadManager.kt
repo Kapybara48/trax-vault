@@ -35,7 +35,9 @@ data class DownloadQueueState(
     val pending: List<DownloadItem> = emptyList(),
     val failed: List<DownloadItem> = emptyList(),
     val completedInBatch: Int = 0,
-    val totalInBatch: Int = 0
+    val totalInBatch: Int = 0,
+    val isOptimizing: Boolean = false,
+    val optimizingStatus: String? = null
 ) {
     val queuedTrackIds: Set<Int>
         get() = buildSet {
@@ -52,6 +54,7 @@ class OfflineDownloadManager(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
+    private val optimizeMutex = Mutex()
 
     private val _state = MutableStateFlow(DownloadQueueState())
     val state: StateFlow<DownloadQueueState> = _state.asStateFlow()
@@ -245,8 +248,144 @@ class OfflineDownloadManager(
                         )
                     }
                 }
+                if (result.isSuccess) {
+                    enforceStorageBudget(protectTrackId = nextItem.track.id)
+                }
             }
             notificationManager.cancel(NOTIFICATION_ID)
+        }
+    }
+
+    fun optimizeStorageNow() {
+        scope.launch {
+            enforceStorageBudget(protectTrackId = null)
+        }
+    }
+
+    private fun nextLowerQuality(currentQuality: String, minQuality: String): String? {
+        val ladder = QUALITY_LADDER
+        val curIdx = ladder.indexOf(currentQuality.lowercase()).takeIf { it >= 0 } ?: 0
+        val minIdx = ladder.indexOf(minQuality.lowercase()).takeIf { it >= 0 } ?: ladder.indexOf("128")
+        if (curIdx >= minIdx || curIdx + 1 >= ladder.size) return null
+        return ladder[curIdx + 1]
+    }
+
+    private suspend fun enforceStorageBudget(protectTrackId: Int? = null) {
+        if (!prefs.autoDowngradeEnabled.value) return
+        val maxGb = prefs.maxDownloadStorageGb.value
+        if (maxGb <= 0) return
+        val budgetBytes = maxGb.toLong() * BYTES_PER_GB
+        val minQuality = prefs.minDowngradeQuality.value
+
+        optimizeMutex.withLock {
+            var currentBytes = dao.getTotalDownloadBytesSync()
+            if (currentBytes <= budgetBytes) return@withLock
+
+            val skippedTrackIds = mutableSetOf<Int>()
+            var consecutiveFailures = 0
+
+            try {
+                while (currentBytes > budgetBytes && consecutiveFailures < 3) {
+                    val downloaded = dao.getAllDownloadedTracksSync()
+                    val allTracksById = dao.getAllTracksSync().associateBy { it.id }
+
+                    val candidates = downloaded.mapNotNull { dt ->
+                        if (dt.trackId == protectTrackId || dt.trackId in skippedTrackIds) return@mapNotNull null
+                        val nextQual = nextLowerQuality(dt.quality, minQuality) ?: return@mapNotNull null
+                        val tr = allTracksById[dt.trackId]
+                        val effectivePlays = maxOf(dt.playCount, tr?.playCount ?: 0)
+                        val effectiveLastPlayed = maxOf(dt.lastPlayedAt, tr?.lastPlayedAt ?: 0L)
+                        Triple(dt, nextQual, Triple(effectivePlays, effectiveLastPlayed, tr))
+                    }.sortedWith(
+                        compareBy<Triple<DownloadedTrackEntity, String, Triple<Int, Long, TrackEntity?>>>(
+                            { it.third.first }, // Lowest play count first
+                            { it.third.second }, // Oldest last played first
+                            { -it.first.fileSizeBytes } // Largest file size first
+                        )
+                    )
+
+                    val pick = candidates.firstOrNull() ?: break
+                    val (dt, nextQual, meta) = pick
+                    val trackTitle = meta.third?.title ?: "Track #${dt.trackId}"
+
+                    _state.value = _state.value.copy(
+                        isOptimizing = true,
+                        optimizingStatus = "Optimizing storage: $trackTitle → ${nextQual}k"
+                    )
+
+                    val downgradeResult = downgradeDownloadedTrack(dt, nextQual)
+                    if (downgradeResult.isSuccess) {
+                        consecutiveFailures = 0
+                        val savedBytes = downgradeResult.getOrDefault(0L)
+                        if (savedBytes <= 0L) {
+                            skippedTrackIds.add(dt.trackId)
+                        }
+                    } else {
+                        consecutiveFailures++
+                        skippedTrackIds.add(dt.trackId)
+                    }
+
+                    currentBytes = dao.getTotalDownloadBytesSync()
+                }
+            } finally {
+                _state.value = _state.value.copy(
+                    isOptimizing = false,
+                    optimizingStatus = null
+                )
+            }
+        }
+    }
+
+    private suspend fun downgradeDownloadedTrack(existing: DownloadedTrackEntity, targetQuality: String): Result<Long> {
+        return runCatching {
+            val newAudioFile = File(audioDir, "track_${existing.trackId}.mp3")
+            val tempFile = File(audioDir, "track_${existing.trackId}_${targetQuality}.mp3.part")
+
+            val audioUrl = api.buildAudioStreamUrl(existing.trackId, targetQuality, download = true)
+            val req = Request.Builder().url(audioUrl).get().build()
+
+            api.okHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("HTTP ${resp.code}")
+                }
+                val body = resp.body ?: throw IllegalStateException("Empty audio response")
+                body.byteStream().use { input ->
+                    FileOutputStream(tempFile).use { output ->
+                        val buffer = ByteArray(16 * 1024)
+                        var read: Int
+                        while (input.read(buffer).also { read = it } != -1) {
+                            output.write(buffer, 0, read)
+                        }
+                    }
+                }
+            }
+
+            val newSize = tempFile.length()
+            if (newSize <= 0L) {
+                tempFile.delete()
+                throw IllegalStateException("Empty transcoded file")
+            }
+
+            val oldFile = File(existing.localAudioPath)
+            val oldSize = existing.fileSizeBytes.takeIf { it > 0L } ?: oldFile.length()
+
+            if (newAudioFile.exists()) newAudioFile.delete()
+            if (!tempFile.renameTo(newAudioFile)) {
+                tempFile.copyTo(newAudioFile, overwrite = true)
+                tempFile.delete()
+            }
+            if (oldFile.absolutePath != newAudioFile.absolutePath && oldFile.exists()) {
+                runCatching { oldFile.delete() }
+            }
+
+            dao.upsertDownloadedTrack(
+                existing.copy(
+                    localAudioPath = newAudioFile.absolutePath,
+                    fileSizeBytes = newAudioFile.length(),
+                    quality = targetQuality
+                )
+            )
+            (oldSize - newAudioFile.length()).coerceAtLeast(0L)
         }
     }
 
@@ -325,6 +464,7 @@ class OfflineDownloadManager(
             // Fetch companion lyrics for offline synced karaoke
             val lyricsResp = api.fetchTrackLyrics(track.id).getOrNull()
 
+            val existingDl = dao.getDownloadedTrack(track.id)
             dao.upsertDownloadedTrack(
                 DownloadedTrackEntity(
                     trackId = track.id,
@@ -335,7 +475,9 @@ class OfflineDownloadManager(
                     lyricsStatus = lyricsResp?.lyricsStatus ?: lyricsResp?.status ?: track.lyricsStatus,
                     fileSizeBytes = audioFile.length(),
                     quality = quality,
-                    downloadedAt = System.currentTimeMillis()
+                    downloadedAt = System.currentTimeMillis(),
+                    playCount = maxOf(existingDl?.playCount ?: 0, track.playCount),
+                    lastPlayedAt = maxOf(existingDl?.lastPlayedAt ?: 0L, track.lastPlayedAt)
                 )
             )
         }
@@ -360,5 +502,7 @@ class OfflineDownloadManager(
     companion object {
         private const val CHANNEL_ID = "traxvault_downloads"
         private const val NOTIFICATION_ID = 4202
+        private const val BYTES_PER_GB = 1024L * 1024L * 1024L
+        private val QUALITY_LADDER = listOf("original", "320", "192", "128", "96")
     }
 }

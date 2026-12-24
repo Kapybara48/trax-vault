@@ -166,6 +166,15 @@ interface TraxDao {
     @Query("SELECT COALESCE(SUM(fileSizeBytes), 0) FROM downloaded_tracks")
     fun observeTotalDownloadBytes(): Flow<Long>
 
+    @Query("SELECT COALESCE(SUM(fileSizeBytes), 0) FROM downloaded_tracks")
+    suspend fun getTotalDownloadBytesSync(): Long
+
+    @Query("UPDATE downloaded_tracks SET playCount = playCount + 1, lastPlayedAt = :playedAt WHERE trackId = :trackId")
+    suspend fun recordDownloadedTrackPlay(trackId: Int, playedAt: Long)
+
+    @Query("UPDATE tracks SET playCount = playCount + 1, lastPlayedAt = :playedAt WHERE id = :trackId")
+    suspend fun recordTrackPlay(trackId: Int, playedAt: Long)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertDownloadedTrack(entity: DownloadedTrackEntity)
 
